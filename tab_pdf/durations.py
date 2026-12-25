@@ -262,6 +262,12 @@ def fit_with_triplets(props: list[float], target: float,
     return best_window_choice(window_options(windows), evaluate)[1:]
 
 
+def quarters_of(beat: dict) -> float:
+    """IR beat 의 길이(박)."""
+    enters, times = beat.get("tuplet") or (1, 1)
+    return 4.0 / beat["duration"] * (1.5 if beat["dotted"] else 1.0) * times / enters
+
+
 def rest_durations(quarters: float) -> list[LegalDuration]:
     """성부의 남은 무음을 표현한다. 기존 합 제약 풀이로 정확히 분할한다."""
     if abs(quarters) < EPSILON:

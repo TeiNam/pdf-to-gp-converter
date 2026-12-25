@@ -7,6 +7,7 @@
 
 import math
 import os
+import unicodedata
 from dataclasses import dataclass, field, replace
 
 import pymupdf
@@ -17,11 +18,14 @@ from . import (
     durations,
     geometry,
     header,
+    leadsheet,
     lyrics,
     marks,
     rhythm,
     smufl,
+    staves,
     timeline,
+    vocal,
 )
 from .bands import CHORD_BAND_HEIGHT
 from .durations import REST_DURATIONS, REST_NAMES
@@ -545,8 +549,6 @@ def _build_measure(geo, system, bounds, index, tokens, warn,
     return measure
 
 
-
-
 def _resolve_boundary_repeats(measures: list[dict]) -> None:
     """겹반복(:‖:)의 이웃 마디 몫을 실제 이웃에 옮긴다."""
     for position, measure in enumerate(measures):
@@ -629,8 +631,6 @@ def _adjust_boundary_measures(measures: list[dict], warn: _Warnings) -> None:
         _refit_measure(measure, numerator, denominator, warn)
 
 
-
-
 def extract_ir(pdf_path: str, tempo: int | None = None,
                title: str | None = None, artist: str | None = None,
                tuning: list[int] | None = None,
@@ -655,9 +655,19 @@ def extract_ir(pdf_path: str, tempo: int | None = None,
         document = pymupdf.open(pdf_path)
     except pymupdf.FileDataError as exc:
         raise NotATabPdf(f"{pdf_path}: PDF 로 열 수 없다 ({exc})") from exc
+    singer = vocal.Collector()
     with document:
-        for page in document:
-            geo = geometry.load_page_geometry(page)
+        pages = [geometry.load_page_geometry(page) for page in document]
+    lead = None
+    if not any(geometry.find_systems(geo) for geo in pages):
+        lead = leadsheet.extract_measures(pages, warn, DEFAULT_TIME_SIG, active_tuning)
+    if lead is not None:
+        measures, saw_text = lead["measures"], True
+        header_info = leadsheet.read_header(
+            *lead["first"], measures[0]["key_fifths"])
+        tempo = tempo or leadsheet.read_tempo(*lead["first"])
+    else:
+        for geo in pages:
             letter_index = build_letter_index(geo)
             if geo.glyphs:
                 saw_text = True
@@ -720,6 +730,9 @@ def extract_ir(pdf_path: str, tempo: int | None = None,
                     measures.append(measure)
                 _apply_tie_curves(
                     geo, system, measures[system_first_measure:], warn)
+                singer.add(geo, staves.melody_staff(geo, system),
+                           all_bounds, system_first_measure,
+                           limit=system.tab_ys[0] - bands.TAB_BAND_MARGIN)
                 # 코드는 줄바꿈을 넘어 유지된다. 시스템마다 tokens 가 새로
                 # 시작하므로, 다음 시스템 첫 마디가 "코드 없음" 이 되지 않게 넘긴다
                 if tokens:
@@ -729,14 +742,26 @@ def extract_ir(pdf_path: str, tempo: int | None = None,
         raise NotATabPdf(
             f"{pdf_path}: 텍스트 레이어가 없다. 스캔 이미지 PDF 는 변환할 수 없다")
     if not measures:
-        raise NotATabPdf(f"{pdf_path}: 6줄 타브 staff 를 찾지 못했다")
+        raise NotATabPdf(
+            f"{pdf_path}: 6줄 타브도, 음표가 있는 오선도 찾지 못했다")
 
-    _resolve_boundary_repeats(measures)
-    _adjust_boundary_measures(measures, warn)
+    extra_rows = lead["extra_lyric_rows"] if lead is not None else []
+    if lead is None:
+        _resolve_boundary_repeats(measures)
+        _adjust_boundary_measures(measures, warn)
+        if singer.has_notes:
+            vocal.take_over_lyrics(measures, warn)
+            extra_rows = singer.finish(measures, warn)
+        else:
+            extra_rows = [{"start": entry["start"], "text": " ".join(entry["chars"])}
+                          for _, entry in sorted(extra_lyric_rows.items())]
     for measure in measures:
         measure.pop("_fit", None)
 
-    if tempo is None:
+    if tempo is None and lead is not None:
+        warn.add(0, "tempo_guessed", f"악보에 빠르기 표기가 없어 {DEFAULT_TEMPO} 을 넣었다 "
+                                     f"— --tempo 로 지정할 것")
+    elif tempo is None:
         # 이 악보에는 BPM 표기(♩=N·메트로놈 글리프)가 아예 없다. 리듬 지시
         # ('Slow 16Beat') 는 세분 표기라 템포가 아니다 — 추측한 값을 조용히
         # 내보내면 사용자가 악보에서 읽은 값이라고 믿는다.
@@ -751,7 +776,8 @@ def extract_ir(pdf_path: str, tempo: int | None = None,
         warn.add(0, "key_unreadable",
                  f"조성 표기 {key_text!r} 를 읽지 못해 조표를 비워 뒀다")
 
-    stem = os.path.splitext(os.path.basename(pdf_path))[0]
+    # macOS 는 한글 파일명을 자모로 풀어 준다 — GP5 의 cp949 는 그것을 담지 못한다
+    stem = unicodedata.normalize("NFC", os.path.splitext(os.path.basename(pdf_path))[0])
     result = {
         "title": title if title is not None else stem,
         "artist": artist if artist is not None else header_info.get("artist", ""),
@@ -767,8 +793,6 @@ def extract_ir(pdf_path: str, tempo: int | None = None,
         "measures": measures,
         "warnings": warn.items,
     }
-    if extra_lyric_rows:
-        result["extra_lyric_rows"] = [
-            {"start": entry["start"], "text": " ".join(entry["chars"])}
-            for _, entry in sorted(extra_lyric_rows.items())]
+    if extra_rows:
+        result["extra_lyric_rows"] = extra_rows
     return result

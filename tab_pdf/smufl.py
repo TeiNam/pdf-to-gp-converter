@@ -79,6 +79,9 @@ NAMES: dict[int, str] = {
     0xE08A: "timeSigCommon",            # C — 4/4
     0xE08B: "timeSigCutCommon",         # ¢ — 2/2
     0xE050: "gClef",
+    0xE052: "gClef8vb",
+    0xE05C: "cClef",
+    0xE062: "fClef",
     0xE0A2: "noteheadWhole",
     0xE0A3: "noteheadHalf",
     0xE0A4: "noteheadBlack",

@@ -29,7 +29,7 @@ IR_SUFFIX = ".json"
 DEFECT_KINDS = frozenset({
     "duration_mismatch", "empty_measure", "empty_beat",
     "unknown_chord", "unsnapped_digit", "time_signature",
-    "lyric_lost", "ai_batch_failed", "system_skipped",
+    "lyric_lost", "ai_batch_failed", "system_skipped", "melody_mismatch",
 })
 
 
@@ -52,7 +52,10 @@ def open_in_guitar_pro(file_path: str) -> None:
     """저장된 파일을 Guitar Pro 8 로 열도록 요청한다."""
     if shutil.which("open") is None:
         raise RuntimeError("macOS 의 open 명령을 찾을 수 없습니다")
-    subprocess.run(["open", "-a", GUITAR_PRO_APP, file_path], check=True)
+    # 터미널의 LANG=…UTF-8 을 물려받으면 GP8 이 GP5 의 한글을 잘못 읽는다 (화면으로 확인)
+    env = {name: value for name, value in os.environ.items()
+           if name != "LANG" and not name.startswith("LC_")}
+    subprocess.run(["open", "-a", GUITAR_PRO_APP, file_path], check=True, env=env)
 
 
 def _same_path(a: str, b: str) -> bool:
@@ -129,7 +132,11 @@ def _report(ir: dict, output: str, mode: str) -> int:
     print(f"마디   : {len(ir['measures'])}  (표기법 {dict(kinds)})")
     print(f"beat   : {beats}   노트: {notes}")
     print(f"저장   : {output}")
-    lyrics = sum(1 for m in ir["measures"] for b in m["beats"] if b.get("lyric"))
+    melody = [b for m in ir["measures"] for b in m.get("melody", ())]
+    if melody:
+        print(f"선율   : 노트 {sum(len(b['notes']) for b in melody)}개 (Vocal 트랙)")
+    lyrics = sum(1 for m in ir["measures"] for b in [*m["beats"], *m.get("melody", ())]
+                 if b.get("lyric"))
     if lyrics:
         print(f"가사   : {lyrics}개 beat 에 배정  (--lyrics {mode})")
     _report_refinement(ir)
@@ -213,7 +220,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"오류: {exc}", file=sys.stderr)
         return 2
 
-    if args.ai:
+    if args.ai and all(m["kind"] == "chord" for m in ir["measures"]):
+        print("AI     : 타브 없는 악보라 보정할 기타 표기가 없다 — 건너뛴다", file=sys.stderr)
+    elif args.ai:
         try:
             ir, _ = refine.refine_ir(ir, limit=args.ai_limit,
                                      on_batch=_show_batch_progress)

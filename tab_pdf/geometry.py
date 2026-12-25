@@ -4,6 +4,8 @@ from collections import Counter
 from dataclasses import dataclass, field
 from itertools import pairwise
 
+from . import legacy_fonts
+
 MELODY_LINE_COUNT = 5
 TAB_LINE_COUNT = 6
 
@@ -42,6 +44,10 @@ STAFF_GROUP_RATIO = 1.6
 # 이 안의 배율 차이는 문턱들의 여유로 흡수된다 — 좌표를 건드리지 않는다
 # (합성 악보의 8pt 타브 간격은 기준보다 4% 넓지만 그대로 읽힌다)
 SCALE_TOLERANCE = 0.05
+# 한 staff 안 줄 간격들의 최대 차이 (pt) — 실측 staff 는 0.2 안이다
+MAX_GAP_SPREAD = 1.0
+# 한 staff 의 가장 짧은 줄은 가장 긴 줄의 이 비율보다 길다
+MIN_WIDTH_RATIO = 0.8
 # 선으로 그린 빔의 최소 굵기 (pt). 이보다 가는 사선은 슬라이드 후보다 (실측 0.48)
 MIN_BEAM_WIDTH = 0.8
 # 사선으로 볼 가로·세로 최소 크기 (pt) — 실측 슬라이드는 8~12 x 7~11
@@ -174,8 +180,10 @@ def _drawing_beams(drawing, scale: float = 1.0):
                 beam = _beam_polygon(list(item[1]), scale)
                 if beam is not None:
                     yield beam
-        if len(items) == 4 and all(item[0] == "l" for item in items):
-            beam = _beam_polygon([item[1] for item in items], scale)
+        # 닫는 변을 생략한 PDF 는 네 꼭짓점을 세 변으로만 적는다
+        if len(items) in (3, 4) and all(item[0] == "l" for item in items):
+            corners = [item[1] for item in items] + [items[-1][2]]
+            beam = _beam_polygon(corners[:4], scale)
             if beam is not None:
                 yield beam
     elif (fill is None and drawing.get("color") is not None
@@ -307,7 +315,7 @@ def load_page_geometry(page) -> PageGeometry:
 
 def _page_glyphs(page) -> list[Glyph]:
     return [Glyph(x=ch["origin"][0], y=ch["origin"][1], x_end=ch["bbox"][2],
-                  char=ch["c"], font=span["font"], size=round(span["size"], 1))
+                  char=legacy_fonts.translate(span["font"], ch["c"]), font=span["font"], size=round(span["size"], 1))
             for block in page.get_text("rawdict")["blocks"]
             for line in block.get("lines", [])
             for span in line["spans"]
@@ -333,9 +341,22 @@ def staff_groups(geo: PageGeometry) -> list[list[float]]:
 def find_systems(geo: PageGeometry) -> list[System]:
     """5선(멜로디) + 6선(타브) 인접쌍을 한 시스템으로 묶는다."""
     groups = staff_groups(geo)
+    extents: dict[float, tuple[float, float]] = {}
+    for line in geo.hlines:
+        x0, x1 = extents.get(round(line.y, 1), (line.x0, line.x1))
+        extents[round(line.y, 1)] = (min(x0, line.x0), max(x1, line.x1))
     return [System(melody_ys=tuple(a), tab_ys=tuple(b))
             for a, b in zip(groups, groups[1:])
-            if len(a) == MELODY_LINE_COUNT and len(b) == TAB_LINE_COUNT]
+            if len(a) == MELODY_LINE_COUNT and len(b) == TAB_LINE_COUNT
+            and _is_staff(a, extents) and _is_staff(b, extents)]
+
+
+def _is_staff(ys: list[float], extents) -> bool:
+    """줄 간격과 양 끝이 고른가. 오선에 빔·괄호 선이 하나 붙은 여섯 줄은 타브가 아니다."""
+    gaps = [b - a for a, b in pairwise(ys)]
+    widths = [x1 - x0 for x0, x1 in (extents[y] for y in ys)]
+    return (max(gaps) - min(gaps) <= MAX_GAP_SPREAD
+            and min(widths) >= MIN_WIDTH_RATIO * max(widths))
 
 
 def find_barlines(geo: PageGeometry, system: System) -> list[float]:

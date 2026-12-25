@@ -248,7 +248,8 @@ def _chord_char(glyph: geometry.Glyph) -> str | None:
     return {"♯": "#", "♭": "b"}.get(glyph.char, glyph.char)
 
 
-def _chord_tokens(geo, system, x_limit: float) -> list[tuple[float, str]]:
+def _chord_tokens(geo, system, x_limit: float, *, band: float = CHORD_BAND_HEIGHT,
+                  ignore=frozenset()) -> list[tuple[float, str]]:
     """이 시스템의 코드 행에서 (x, 코드명) 을 복원한다.
 
     행(y 클러스터) 안에서 직전 문자의 잉크 끝(`x_end`) 기준으로 이어붙인다.
@@ -257,13 +258,14 @@ def _chord_tokens(geo, system, x_limit: float) -> list[tuple[float, str]]:
     성질이 루트에서 떨어져 나가 'C7' 이 'C' 로 읽힌다.
     """
     top = system.melody_ys[0]
-    band = sorted((g for g in geo.glyphs
-                   if top - CHORD_BAND_HEIGHT <= g.y < top and g.x < x_limit
-                   and _chord_char(g) is not None),
+    row_glyphs = sorted((g for g in geo.glyphs
+                   if top - band <= g.y < top and g.x < x_limit
+                   and g not in ignore and _chord_char(g) is not None),
                   key=lambda g: (g.y, g.x))
     rows: list[list[geometry.Glyph]] = []
-    for glyph in band:
-        if rows and glyph.y - rows[-1][0].y <= CHORD_ROW_TOLERANCE:
+    for glyph in row_glyphs:
+        # 가장 위의 임시표가 아니라 바로 위 글자와 잰다 — 조금 처진 코드명이 갈라지지 않게
+        if rows and glyph.y - rows[-1][-1].y <= CHORD_ROW_TOLERANCE:
             rows[-1].append(glyph)
         else:
             rows.append([glyph])

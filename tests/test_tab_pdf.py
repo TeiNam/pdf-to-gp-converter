@@ -283,21 +283,19 @@ def test_techniques_land_on_the_right_string(tmp_path):
 
 @needs_pdf
 def test_lyrics_are_extracted_and_complete(tmp_path):
-    """가사 317자가 한 글자도 유실되지 않아야 한다.
-
-    보컬이 기타 아르페지오보다 촘촘한 구간이 있어(한 마디에 음절 10개 vs beat 8.6개)
-    beat 하나에 둘 이상이 몰린다. 버리면 "나는내가빛나는" 이 "나빛나는" 이 되므로
-    이어 붙인다.
-    """
+    """가사가 한 글자도 유실되지 않고 선율의 음에 하나씩 붙어야 한다."""
     from tab_pdf import build, extract
 
     ir = extract.extract_ir(str(PDF))
-    assigned = [b["lyric"] for m in ir["measures"] for b in m["beats"] if b["lyric"]]
-    assert sum(len(text) for text in assigned) == 317
+    assigned = [b["lyric"] for m in ir["measures"] for b in m["melody"] if b["lyric"]]
+    # 317자 중 8자는 앞 음절을 끄는 'ㅡ' 다 — 붙임줄이 대신한다
+    assert sum(len(text) for text in assigned) == 309
+    assert all(len(text) == 1 for text in assigned), "선율의 음마다 한 음절이어야 한다"
+    assert not any(b["lyric"] for m in ir["measures"] for b in m["beats"])
 
     first_line = "".join(
         b["lyric"] or "" for m in ir["measures"] if 8 <= m["index"] < 12
-        for b in m["beats"])
+        for b in m["melody"])
     assert first_line == "나는내가빛나는별인줄알았어요한번도의심한적없었죠"
 
     out = tmp_path / "lyrics.gp5"
@@ -306,7 +304,7 @@ def test_lyrics_are_extracted_and_complete(tmp_path):
     line = song.lyrics.lines[0]
     assert line.startingMeasure == 9
     tokens = line.lyrics.split(" ")
-    assert sum(len(t) for t in tokens) == 317, "왕복에서 가사가 유실됐다"
+    assert sum(len(t) for t in tokens) == 309, "왕복에서 가사가 유실됐다"
 
 
 @needs_pdf
@@ -341,11 +339,11 @@ def test_beat_mode_places_every_syllable_on_its_own_beat(tmp_path):
     build.write_gp5(build.build_song(ir, lyric_mode="beat"), str(out))
 
     song = gp.parse(str(out), encoding="cp949")
-    beats = [b for m in song.tracks[0].measures for v in m.voices for b in v.beats]
+    beats = [b for m in song.tracks[1].measures for v in m.voices for b in v.beats]
     texts = [b.text for b in beats if b.text]
-    assert sum(len(t) for t in texts) == 317, "왕복에서 가사가 유실됐다"
+    assert sum(len(t) for t in texts) == 309, "왕복에서 가사가 유실됐다"
     # 배정된 beat 수와 텍스트 수가 같아야 한다 — 하나라도 뭉치면 위치가 틀어진다
-    assigned = [b for m in ir["measures"] for b in m["beats"] if b["lyric"]]
+    assigned = [b for m in ir["measures"] for b in m["melody"] if b["lyric"]]
     assert len(texts) == len(assigned)
     # 두 모드가 섞이면 GP 가 가사를 두 번 그린다
     assert not any(line.lyrics for line in song.lyrics.lines)

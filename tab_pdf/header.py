@@ -15,7 +15,7 @@ HEADER_LABELS = {
     "편곡": "arranger",
     "연주": "performer",
 }
-KEY_LABEL = "Key:"
+KEY_LABEL = re.compile(r"Key\s*[:=]\s*", re.IGNORECASE)
 # 조성 표기 — 'Am'·'F# minor'·'Bb Major'·'Cmaj'. 공백이 빠진 글리프 스트림도 받는다
 KEY_PATTERN = re.compile(r"([A-G])([#b]?)\s*(major|maj|minor|min|m|M)?", re.IGNORECASE)
 # 5도권 위치 — 조표의 # 개수(음수면 b). 단조는 같은 으뜸음 장조보다 3칸 왼쪽이다
@@ -102,14 +102,15 @@ def header_fields(geo, system) -> dict[str, str]:
             continue
         for label, key in HEADER_LABELS.items():
             if text.startswith(label) and len(text) > len(label):
-                fields.setdefault(key, text[len(label):].strip())
+                fields.setdefault(key, text[len(label):].strip(" :"))
                 break
         else:
             capo = CAPO_PATTERN.search(text)
             if capo is not None:
                 fields.setdefault("capo", capo.group(1))
-            if text.startswith(KEY_LABEL):
-                fields.setdefault("key", text[len(KEY_LABEL):].strip())
+            key_label = KEY_LABEL.match(text)
+            if key_label is not None:
+                fields.setdefault("key", text[key_label.end():].strip())
             elif any(word in text.lower() for word in RHYTHM_WORDS):
                 fields.setdefault("rhythm", text)
     return fields

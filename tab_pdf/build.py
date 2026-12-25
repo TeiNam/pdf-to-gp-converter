@@ -13,7 +13,7 @@ from guitarpro.models import (
     NoteType, SlideType, Song, TimeSignature, Track, Voice,
 )
 
-from . import chords, header
+from . import chords, header, vocal_track
 
 # GP5 는 8비트 charset — 한글 보존에 필요
 GP5_ENCODING = "cp949"
@@ -27,7 +27,7 @@ STROKE_VALUE = 1
 GUITAR_STRINGS = 6
 # GP5 는 가사 줄 5개를 갖는다. 우리는 첫 줄만 쓴다 (곡 전체가 한 줄에 들어간다)
 LYRIC_LINE_COUNT = 5
-# 가사를 붙일 트랙 번호. GP5 의 trackChoice 는 "가사를 묶을 트랙을 가리키는 int"
+# 가사를 붙일 트랙 번호 (선율 트랙이 있으면 그 트랙이다). GP5 의 trackChoice 는 "가사를 묶을 트랙을 가리키는 int"
 # 이고 트랙은 1부터 센다. 0 을 넣으면 어느 트랙에도 묶이지 않아 GP 가 가사를
 # 아예 그리지 않는다 — 실측으로 확인한 버그다.
 LYRICS_TRACK = 1
@@ -70,18 +70,16 @@ def _first_lyric_measure(ir: dict) -> int | None:
 def _lyrics_for(ir: dict) -> Lyrics | None:
     """beat 에 배정된 음절을 GP5 가사 줄로 조립한다.
 
-    음절이 없는 beat 는 빈 토큰으로 남겨 건너뛰기를 노린다. **이 부분은 검증되지
-    않았다** — GP 의 분배 규칙이 문서화돼 있지 않고, 연속 공백을 한 칸으로
-    접으면 음절이 앞으로 밀린다 (426 토큰 중 160개가 빈 토큰이다). 어긋나면
-    `beat` 모드를 쓴다.
+    음절이 없는 beat 는 빈 토큰으로 자리를 지킨다. GP8 이 건너뛰는 자리는
+    `vocal_track.takes_syllable` 이 정한다.
     """
     start = _first_lyric_measure(ir)
     if start is None:
         return None
-    tokens = [beat.get("lyric") or ""
-              for measure in ir["measures"] if measure["index"] >= start
-              for beat in measure["beats"] if beat.get("voice", 0) == 0]
-    lines = [LyricLine(startingMeasure=start + 1, lyrics=" ".join(tokens))]
+    text = vocal_track.lyric_text(
+        beat for measure in ir["measures"] if measure["index"] >= start
+        for beat in measure["beats"] if beat.get("voice", 0) == 0)
+    lines = [LyricLine(startingMeasure=start + 1, lyrics=text)]
     # 2절 이하는 beat 배정 없이 통째로 넘긴다 — GP 가 같은 선율에 분배한다.
     # 시작 마디는 그 절이 처음 나타난 시스템의 첫 마디다 (1절 시작으로
     # 뭉뚱그리면 뒤에서 시작하는 절이 앞당겨진다)
@@ -189,6 +187,9 @@ def _make_chord_diagram(name: str,
 
 def _make_header(measure_ir: dict, key: KeySignature | None) -> MeasureHeader:
     header = MeasureHeader(number=measure_ir["index"] + 1)
+    fifths = measure_ir.get("key_fifths")
+    if fifths is not None and (key is None or key.value[0] != fifths):
+        key = KeySignature((fifths, 0))         # 곡 중간의 전조
     numerator, denominator = measure_ir["time_sig"]
     signature = TimeSignature()
     signature.numerator = numerator
@@ -205,6 +206,8 @@ def _make_header(measure_ir: dict, key: KeySignature | None) -> MeasureHeader:
         header.isRepeatOpen = True
     if measure_ir.get("repeat_close"):
         header.repeatClose = 1          # 반복 횟수 표기가 없으면 한 번 되풀이
+    if measure_ir.get("volta"):
+        header.repeatAlternative = 1 << (measure_ir["volta"] - 1)     # 회차별 비트
     return header
 
 
@@ -299,8 +302,11 @@ def build_song(ir: dict, *, lyric_mode: str = DEFAULT_LYRIC_MODE) -> Song:
         track.measures.append(measure)
 
     song.tracks.append(track)
+    if vocal_track.has_melody(ir):
+        song.tracks.append(vocal_track.build(song, ir, lyric_mode == "beat"))
     if lyric_mode == "row":
-        lyrics = _lyrics_for(ir)
+        lyrics = (vocal_track.lyrics_for(ir) if vocal_track.has_melody(ir)
+                  else _lyrics_for(ir))
         if lyrics is not None:
             song.lyrics = lyrics
     return song

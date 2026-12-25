@@ -11,6 +11,7 @@ Guitar Pro 8 은 스크립팅 API 가 없다 (AppleScript·sdef·플러그인 SD
 
 import argparse
 import collections
+import itertools
 import json
 import os
 import shutil
@@ -18,7 +19,7 @@ import subprocess
 import sys
 import unicodedata
 
-from tab_pdf import ai, build, extract, refine
+from tab_pdf import accompaniment, ai, build, extract, refine
 
 GUITAR_PRO_APP = "Guitar Pro 8"
 # 산출물 기본 폴더 — 입력 pdf/ 와 대칭
@@ -135,6 +136,12 @@ def _report(ir: dict, output: str, mode: str) -> int:
     melody = [b for m in ir["measures"] for b in m.get("melody", ())]
     if melody:
         print(f"선율   : 노트 {sum(len(b['notes']) for b in melody)}개 (Vocal 트랙)")
+    styles = [(name, [m["index"] + 1 for m in group]) for name, group in itertools.groupby(
+        ir["measures"], key=lambda m: m.get("style")) if name]
+    if styles:
+        print("반주   : " + ", ".join(
+            f"{accompaniment.STYLE_NAMES[name]} {span[0]}-{span[-1]}" for name, span in styles)
+            + "  (만든 편곡이다 — --style 로 바꾼다)")
     lyrics = sum(1 for m in ir["measures"] for b in [*m["beats"], *m.get("melody", ())]
                  if b.get("lyric"))
     if lyrics:
@@ -174,6 +181,11 @@ def build_parser() -> argparse.ArgumentParser:
                         help="대체 튜닝, 저음→고음 (예: DADGBE, 'Eb Ab Db Gb Bb Eb')")
     parser.add_argument("--capo", type=int,
                         help="카포 프렛 (기본: 머리글의 Capo 표기, 없으면 0)")
+    parser.add_argument("--style", choices=accompaniment.STYLES,
+                        default=accompaniment.AUTO,
+                        help="타브 없는 악보의 기타 반주: auto=선율이 낮은 절은 핑거, "
+                             "높은 후렴은 스트로크, finger, strum, hold=코드를 길게 울림. "
+                             f"기본 {accompaniment.AUTO}")
     parser.add_argument("--open", action="store_true",
                         dest="open_app", help=f"저장 후 {GUITAR_PRO_APP} 로 열기")
     parser.add_argument("--lyrics", choices=build.LYRIC_MODES,
@@ -215,7 +227,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         ir = extract.extract_ir(args.pdf, tempo=args.tempo,
                                 title=args.title, artist=args.artist,
-                                tuning=tuning, capo=args.capo)
+                                tuning=tuning, capo=args.capo, style=args.style)
     except extract.NotATabPdf as exc:
         print(f"오류: {exc}", file=sys.stderr)
         return 2

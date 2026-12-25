@@ -62,10 +62,10 @@ class Sheet:
         self.geo.curves.append(geometry.Curve(x0 + 5, y, x1 + 1, y, False))
         return self
 
-    def read(self):
+    def read(self, style="hold"):
         warn = extract._Warnings()
         result = leadsheet.extract_measures(
-            [self.geo], warn, (4, 4), (64, 59, 55, 50, 45, 40))
+            [self.geo], warn, (4, 4), (64, 59, 55, 50, 45, 40), style=style)
         return result, warn
 
 
@@ -177,7 +177,7 @@ def test_lyrics_skip_rests_and_tied_notes_as_guitar_pro_does(tmp_path):
     sheet.text(68, 140, "가").text(158, 140, "나").text(218, 140, "다")
     sheet.text(98, 140, "-").text(68, 150, "라")
     result, _ = filled(sheet).read()
-    ir = {"tuning": [64, 59, 55, 50, 45, 40], "title": "t", **result}
+    ir = {"tuning": [64, 59, 55, 50, 45, 40], "title": "t", **result, "tempo": 80}
     out = tmp_path / "lyric.gp5"
     build.write_gp5(build.build_song(ir), str(out))
     song = gp.parse(str(out), encoding="cp949")

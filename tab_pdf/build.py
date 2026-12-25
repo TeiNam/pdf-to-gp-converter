@@ -9,11 +9,11 @@ from guitarpro.models import (
     Beat, BeatStatus, BeatStrokeDirection, BendEffect, BendPoint, BendType,
     Chord, DirectionSign, Duration, GraceEffect, GraceEffectTransition,
     GuitarString, KeySignature,
-    LyricLine, Lyrics, Measure, MeasureHeader, NaturalHarmonic, Note,
+    LyricLine, Lyrics, Marker, Measure, MeasureHeader, NaturalHarmonic, Note,
     NoteType, SlideType, Song, TimeSignature, Track, Voice,
 )
 
-from . import chords, header, vocal_track
+from . import accompaniment, chords, header, vocal_track
 
 # GP5 는 8비트 charset — 한글 보존에 필요
 GP5_ENCODING = "cp949"
@@ -41,6 +41,8 @@ LYRIC_MODES = ("row", "beat")
 DEFAULT_LYRIC_MODE = "row"
 # Chord.strings 에서 안 쓰는 줄을 나타내는 값
 UNUSED_STRING = -1
+# GP5 박자표가 담는 빔 묶음 칸 수
+BEAM_SLOTS = 4
 
 _STROKE_DIRECTIONS = {
     "down": BeatStrokeDirection.down,
@@ -194,6 +196,10 @@ def _make_header(measure_ir: dict, key: KeySignature | None) -> MeasureHeader:
     signature = TimeSignature()
     signature.numerator = numerator
     signature.denominator.value = denominator
+    if denominator == 8 and numerator % 3 == 0:
+        # 점음표 박자의 8분음표는 셋씩 묶는다 — 기본값(둘씩)이면 12/8 이 4/4 처럼 보인다
+        groups = numerator // 3
+        signature.beams = [3] * min(groups, BEAM_SLOTS) + [0] * (BEAM_SLOTS - groups)
     header.timeSignature = signature
     if key is not None:
         header.keySignature = key
@@ -240,9 +246,13 @@ def build_song(ir: dict, *, lyric_mode: str = DEFAULT_LYRIC_MODE) -> Song:
                      for i, value in enumerate(ir["tuning"])]
     track.measures.clear()
 
-    previous_chord = None
+    previous_chord, previous_style = None, None
     for measure_ir in ir["measures"]:
         header = _make_header(measure_ir, key)
+        style = measure_ir.get("style")
+        if style is not None and style != previous_style:
+            header.marker = Marker(accompaniment.STYLE_NAMES[style])
+        previous_style = style
         song.measureHeaders.append(header)
 
         measure = Measure(track, header)

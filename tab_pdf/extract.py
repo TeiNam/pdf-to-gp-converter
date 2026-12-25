@@ -13,6 +13,7 @@ from dataclasses import dataclass, field, replace
 import pymupdf
 
 from . import (
+    accompaniment,
     bands,
     chords,
     durations,
@@ -634,7 +635,7 @@ def _adjust_boundary_measures(measures: list[dict], warn: _Warnings) -> None:
 def extract_ir(pdf_path: str, tempo: int | None = None,
                title: str | None = None, artist: str | None = None,
                tuning: list[int] | None = None,
-               capo: int | None = None) -> dict:
+               capo: int | None = None, style: str = accompaniment.AUTO) -> dict:
     """PDF 전체를 IR 로 만든다.
 
     제목은 PDF 메타데이터를 쓰지 않는다 — 대상 PDF 의 메타 제목은 mojibake 된
@@ -658,14 +659,14 @@ def extract_ir(pdf_path: str, tempo: int | None = None,
     singer = vocal.Collector()
     with document:
         pages = [geometry.load_page_geometry(page) for page in document]
-    lead = None
-    if not any(geometry.find_systems(geo) for geo in pages):
-        lead = leadsheet.extract_measures(pages, warn, DEFAULT_TIME_SIG, active_tuning)
+    has_tab = any(geometry.find_systems(geo) for geo in pages)
+    lead = None if has_tab else leadsheet.extract_measures(
+        pages, warn, DEFAULT_TIME_SIG, active_tuning,
+        style=style, tempo=tempo, default_tempo=DEFAULT_TEMPO)
     if lead is not None:
         measures, saw_text = lead["measures"], True
-        header_info = leadsheet.read_header(
+        tempo, header_info = lead["tempo"], leadsheet.read_header(
             *lead["first"], measures[0]["key_fifths"])
-        tempo = tempo or leadsheet.read_tempo(*lead["first"])
     else:
         for geo in pages:
             letter_index = build_letter_index(geo)
@@ -749,6 +750,7 @@ def extract_ir(pdf_path: str, tempo: int | None = None,
     if lead is None:
         _resolve_boundary_repeats(measures)
         _adjust_boundary_measures(measures, warn)
+        accompaniment.continue_strokes(measures)
         if singer.has_notes:
             vocal.take_over_lyrics(measures, warn)
             extra_rows = singer.finish(measures, warn)
@@ -759,8 +761,8 @@ def extract_ir(pdf_path: str, tempo: int | None = None,
         measure.pop("_fit", None)
 
     if tempo is None and lead is not None:
-        warn.add(0, "tempo_guessed", f"악보에 빠르기 표기가 없어 {DEFAULT_TEMPO} 을 넣었다 "
-                                     f"— --tempo 로 지정할 것")
+        warn.add(0, "tempo_guessed",
+                 f"악보에 빠르기 표기가 없어 {DEFAULT_TEMPO} 을 넣었다 — --tempo 로 지정할 것")
     elif tempo is None:
         # 이 악보에는 BPM 표기(♩=N·메트로놈 글리프)가 아예 없다. 리듬 지시
         # ('Slow 16Beat') 는 세분 표기라 템포가 아니다 — 추측한 값을 조용히

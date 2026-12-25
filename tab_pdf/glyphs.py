@@ -3,6 +3,8 @@
 좌표를 수집하는 geometry와 마디를 조립하는 extract 사이의 표기 해석을 맡는다.
 """
 
+import math
+
 from . import bands, chords, geometry, lyrics, marks, rhythm, smufl
 from .bands import CHORD_BAND_HEIGHT
 from .durations import REST_NAMES
@@ -21,8 +23,10 @@ BEAT_CLUSTER_TOLERANCE = 2.0
 # 코드명 문자를 한 토큰으로 이을 간격 상한 (pt). 직전 문자의 잉크 끝 기준.
 # 실측: 코드명 내부 최대 1.41, 코드명 사이 최소 40.32
 CHORD_CHAR_GAP = 5.0
-# 코드가 beat 에 적용된다고 볼 x 여유 (pt)
+# 코드가 자기 왼쪽 beat 에 적용된다고 볼 x 여유 (pt)
 CHORD_APPLY_SLACK = 5.0
+# 자리를 beat 에 맞춘 코드와 beat 의 x 를 비교할 때의 반올림 오차 (pt)
+CHORD_X_EPSILON = 0.1
 # 스트로크 기호가 beat 에 속한다고 볼 x 거리 (pt)
 STROKE_X_WINDOW = 6.0
 # 같은 baseline 으로 볼 y 오차 (pt)
@@ -46,6 +50,7 @@ SMUFL_TIMESIG_DIGIT_RANGE = smufl.TIMESIG_DIGIT
 # 놓이고 효과는 앞 음이 갖는다. GP 는 해머온/풀오프를 한 플래그로 다룬다.
 # 값은 corrections.TECHNIQUE_KINDS 의 부분집합이어야 한다 — 아니면 build 가
 # 조용히 버린다 (테스트로 묶어 뒀다).
+TECHNIQUE_REACH = 15.4      # 타브 첫 줄 위로 표기를 찾는 높이 (pt) — 줄 간격의 2배
 TECHNIQUE_GLYPHS = {"H": "hammer", "P": "hammer", "S": "slide"}
 # SMuFL 음악 기호는 유니코드 사설 영역에 있다 — 가사·코드 판정에서 제외한다
 PRIVATE_USE_RANGE = smufl.PRIVATE_USE
@@ -281,6 +286,28 @@ def _chord_tokens(geo, system, x_limit: float) -> list[tuple[float, str]]:
                    if chords.looks_like_chord(name)), key=lambda pair: pair[0])
 
 
+def snap_chord_tokens(tokens: list[tuple[float, str]], beat_xs: list[float],
+                      bounds: tuple[float, float]) -> list[tuple[float, str]]:
+    """이 마디의 코드명을 실제로 적용될 beat 의 x 로 옮긴다.
+
+    코드명은 보통 자기 beat 바로 왼쪽에 찍힌다. 왼쪽 beat 이 여유 안에 있어도 다음
+    beat 이나 마디선이 더 가까우면 그쪽 코드다 — 여유만 보면 촘촘한 16분음표에서
+    코드가 한 음 일찍 바뀐다 (실측 m25·m27·m29). 마디 끝의 선행 표기는 다음 마디
+    몫이라 마디선 바로 앞에 둔다.
+    """
+    x0, x1 = bounds
+
+    def owner(x: float) -> float:
+        if not x0 <= x < x1:
+            return x
+        before = max((b for b in beat_xs if b <= x), default=-math.inf)
+        after = min((b for b in beat_xs if b > x), default=math.nextafter(x1, x0))
+        is_before = x - before <= CHORD_APPLY_SLACK and x - before < after - x
+        return before if is_before else after
+
+    return [(owner(x), name) for x, name in tokens]
+
+
 def _chord_at(tokens: list[tuple[float, str]], x: float) -> str | None:
     """x 이전(또는 같은 위치)의 가장 가까운 코드명.
 
@@ -288,7 +315,7 @@ def _chord_at(tokens: list[tuple[float, str]], x: float) -> str | None:
     """
     current = None
     for token_x, name in tokens:
-        if token_x <= x + CHORD_APPLY_SLACK:
+        if token_x <= x + CHORD_X_EPSILON:
             current = name
         else:
             break
@@ -323,26 +350,82 @@ def _techniques(geo, system, x0, x1, fret_glyphs, letter_index,
 
     표기의 y 는 대상 줄과 무관하다 (실측: 표기 y 는 5·3·4·1번줄로 흩어지는데
     대상은 전부 2번줄이었다). 슬러로 연결된 음을 우선하고, 없으면 직전 음을 쓴다.
+    타브 대역보다 조금 위에 뜬 표기는 슬러가 이어 줄 때만 받는다.
     """
     result = []
+    notes = [*fret_glyphs, *grace_glyphs]
+    high = system.tab_ys[0] - TECHNIQUE_REACH
+
+    def add(note, kind):
+        string = _snap_to_string(note.y, system.tab_ys)
+        entry = {"x": note.x, "string": string, "kind": kind,
+                 "grace": note in grace_glyphs}
+        if string is not None and entry not in result:
+            result.append(entry)
+
     for glyph in geo.glyphs:
-        if not (x0 <= glyph.x < x1) or not _in_tab_band(glyph, system):
+        in_band = _in_tab_band(glyph, system)
+        if not (x0 <= glyph.x < x1) or not (
+                in_band or high <= glyph.y < system.tab_ys[0]):
             continue
-        kind = TECHNIQUE_GLYPHS.get(glyph.char)
+        kind = ("slide" if _is_slide_direction(geo, glyph)
+                else TECHNIQUE_GLYPHS.get(glyph.char))
         if kind is None or glyph.size > MAX_FRET_GLYPH_SIZE:
             continue
         if _has_adjacent_letter(letter_index, glyph):
             continue                    # 주석 문장 속 글자다
-        source = marks.technique_source(
-            geo, system, glyph, [*fret_glyphs, *grace_glyphs])
+        find = marks.technique_source if in_band else marks.slurred_source
+        source = find(geo, system, glyph, notes)
         if source is None:
             continue
-        string = _snap_to_string(source.y, system.tab_ys)
-        if string is None:
-            continue
-        result.append({"x": source.x, "string": string, "kind": kind,
-                       "grace": source in grace_glyphs})
+        for note in (_parallel_notes(source, fret_glyphs, system)
+                     if kind == "slide" else [source]):
+            add(note, kind)
+    slid = {(entry["x"], entry["string"]) for entry in result
+            if entry["kind"] == "slide"}
+    for note, kind in marks.slide_lines(geo, system, fret_glyphs, grace_glyphs):
+        string = _snap_to_string(note.y, system.tab_ys)
+        previous = max((n.x for n in notes if n.x < note.x
+                        and _snap_to_string(n.y, system.tab_ys) == string), default=None)
+        if kind.startswith("slide_in") and (previous, string) in slid:
+            continue                    # 'S' 글자가 이미 같은 슬라이드를 말했다
+        add(note, kind)
     return result
+
+
+def _is_slide_direction(geo, glyph: geometry.Glyph) -> bool:
+    """'S.D'·'S.U' 의 방향 글자인가. 'H.P' 의 P 처럼 뒤 음의 표기다."""
+    if glyph.char not in "DU":
+        return False
+    expected, right = [".", "S"], glyph
+    for char in expected:
+        right = next((g for g in geo.glyphs if g.char == char
+                      and abs(g.y - right.y) <= SAME_BASELINE_TOLERANCE
+                      and abs(right.x - g.x_end) <= LETTER_ADJACENCY_GAP
+                      and g.x < right.x), None)
+        if right is None:
+            return False
+    return True
+
+
+def _parallel_notes(source, fret_glyphs, system) -> list[geometry.Glyph]:
+    """슬라이드하는 음과, 다음 화음으로 같은 폭만큼 함께 움직이는 음들."""
+    def by_string(x):
+        return {_snap_to_string(g.y, system.tab_ys): g for g in fret_glyphs
+                if abs(g.x - x) <= BEAT_CLUSTER_TOLERANCE}
+
+    def shift(string):
+        return int(following[string].char) - int(current[string].char)
+
+    next_x = min((g.x for g in fret_glyphs
+                  if g.x > source.x + BEAT_CLUSTER_TOLERANCE), default=None)
+    string = _snap_to_string(source.y, system.tab_ys)
+    current = by_string(source.x)
+    following = by_string(next_x) if next_x is not None else {}
+    if string not in current or string not in following or shift(string) == 0:
+        return [source]
+    return [current[s] for s in current
+            if s is not None and s in following and shift(s) == shift(string)]
 
 
 

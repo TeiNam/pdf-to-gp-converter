@@ -38,6 +38,10 @@ TIE_ENDPOINT_TOLERANCE = 15.0
 # 박자표 숫자 무리를 서로 다른 표기로 볼 x 간격 (pt). 한 표기의 숫자들은
 # 몇 pt 안에 모이고, 마디 중간 박자 변경은 마디 하나(수십 pt) 이상 떨어진다
 TIMESIG_REGION_GAP = 20.0
+# 슬라이드 사선의 끝과 음의 가로 거리 (pt) — 실측 2pt 이내
+SLIDE_X_GAP = 4.0
+# 슬라이드 사선의 끝과 그 음의 줄 사이 세로 거리 — 줄 간격 배수 (실측 0.15 이내)
+SLIDE_END_RATIO = 0.75
 SMUFL_TIMESIG_DIGIT_BASE = smufl.TIMESIG_DIGIT[0]  # E080='0' … E089='9'
 
 
@@ -128,6 +132,13 @@ def articulations(geo, system, x0, x1) -> list[tuple[geometry.Glyph, str]]:
 def technique_source(geo, system, mark, notes):
     """H/P/S를 감싼 슬러의 줄에서 직전 음. 연결 근거가 없으면 기존 직전 음."""
     before = [note for note in notes if note.x <= mark.x]
+    return (slurred_source(geo, system, mark, notes)
+            or max(before, key=lambda note: note.x, default=None))
+
+
+def slurred_source(geo, system, mark, notes):
+    """표기를 감싼 슬러가 같은 줄의 두 음을 이을 때만 그 줄의 직전 음."""
+    before = [note for note in notes if note.x <= mark.x]
     linked = []
     spacing = (system.tab_ys[-1] - system.tab_ys[0]) / (len(system.tab_ys) - 1)
     for curve in geo.curves:
@@ -158,7 +169,52 @@ def technique_source(geo, system, mark, notes):
             linked.append((abs(mark.y - middle), abs(source.x - curve.x0), previous))
     if linked:
         return min(linked, key=lambda entry: entry[:2])[2]
-    return max(before, key=lambda note: note.x, default=None)
+    return None
+
+
+def slide_lines(geo, system, notes, graces=()) -> list[tuple[geometry.Glyph, str]]:
+    """음 앞뒤에 그은 사선을 (걸리는 음, 슬라이드 종류) 로 읽는다.
+
+    사선의 오른쪽 끝이 음에 닿으면 그 음으로 들어가는 슬라이드다. 같은 줄의 직전
+    음에서 이어지면 앞 음의 시프트 슬라이드로 본다 — 단 개방현은 짚은 손가락이
+    없어 밀 수 없다. 왼쪽 끝만 음에 닿으면 빠져나가는 슬라이드다.
+    """
+    spacing = (system.tab_ys[-1] - system.tab_ys[0]) / (len(system.tab_ys) - 1)
+
+    def touching(gap, y, string=None):
+        near = []
+        for note in notes:
+            on = bands.snap_to_string(note.y, system.tab_ys)
+            if on is None or string not in (None, on) or abs(gap(note)) > SLIDE_X_GAP:
+                continue
+            distance = abs(system.tab_ys[on - 1] - y)
+            if string is not None or distance <= SLIDE_END_RATIO * spacing:
+                near.append((distance, abs(gap(note)), note, on))
+        return min(near, key=lambda entry: entry[:2])[2:] if near else (None, None)
+
+    grace_stems = [stem for stem in geo.vlines
+                   if any(g.x - 1.0 <= stem.x <= g.x_end + 1.0 for g in graces)]
+    result = []
+    for line in geo.slants:
+        if any(line.x0 < stem.x < line.x1 and stem.y0 < max(line.y0, line.y1)
+               and stem.y1 > min(line.y0, line.y1) for stem in grace_stems):
+            continue                    # 꾸밈음 기둥을 가로지르는 빗금이다
+        rising = line.y1 < line.y0
+        target, string = touching(lambda note: note.x - line.x1, line.y1)
+        if target is None:
+            source, _ = touching(lambda note: line.x0 - note.x_end, line.y0)
+            if source is not None:
+                result.append((source, "slide_out_up" if rising else "slide_out_down"))
+            continue
+        source, _ = touching(lambda note: line.x0 - note.x_end, line.y0, string)
+        moves_along = (source is not None and int(source.char) > 0
+                       and int(target.char) != int(source.char)
+                       and (int(target.char) > int(source.char)) == rising)
+        if moves_along:
+            result.append((source, "slide"))
+        else:
+            result.append((target, "slide_in_below" if rising else "slide_in_above"))
+    return result
 
 
 def attach_graces(beats: list[dict], grace_glyphs, system, index, warn,

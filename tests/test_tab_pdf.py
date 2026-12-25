@@ -101,7 +101,7 @@ def test_ir_totals_match_measured_values():
     # (beat 에 코드명이 붙어도 from_chord 가 아니면 음은 글리프에서 왔다)
     fret_notes = sum(len(b["notes"]) for m in ir["measures"]
                      for b in m["beats"] if not b.get("from_chord"))
-    assert (notes, fret_notes) == (1564, 298)
+    assert (notes, fret_notes) == (1563, 298)
 
 
 @needs_pdf
@@ -170,7 +170,7 @@ def test_gp5_roundtrip_preserves_everything(tmp_path):
     ir_notes = sum(len(b["notes"]) for m in ir["measures"] for b in m["beats"])
     gp_notes = sum(len(b.notes)
                    for m in track.measures for v in m.voices for b in v.beats)
-    assert gp_notes == ir_notes == 1564    # 1560 + X 뮤트 8 − 꾸밈음화 4
+    assert gp_notes == ir_notes == 1563    # 1560 + X 뮤트 8 − 꾸밈음화 4 − 코드 전환 시점 1
 
     first = [b for v in track.measures[0].voices for b in v.beats]
     assert [b.duration.value for b in first] == [8] * 8
@@ -256,14 +256,17 @@ def test_techniques_land_on_the_right_string(tmp_path):
     # 박 전체 아티큘레이션(string None)은 별개 경로다 — H/P/S 만 본다
     techniques = [(m["index"], t)
                   for m in ir["measures"] for b in m["beats"]
-                  for t in b.get("techniques", ()) if t["string"] is not None]
+                  for t in b.get("techniques", ())
+                  # 사선(slide_in_*)은 글자 표기가 아니다 — 따로 검증한다
+                  if t["string"] is not None and not t["kind"].startswith("slide_in")]
     techniques += [(m["index"], {"string": n["string"], "kind": n["grace_transition"]})
                    for m in ir["measures"] for b in m["beats"] for n in b["notes"]
                    if n.get("grace_transition")]
-    assert len(techniques) == 6, f"연주법 {len(techniques)}개"
-    assert all(t["string"] == 2 for _, t in techniques), "전부 2번줄이어야 한다"
+    assert len(techniques) == 10, f"연주법 {len(techniques)}개"
+    # m8 의 S.D 는 1·2번줄 화음 전체가 두 번(3→5→3) 미끄러진다
+    assert [m for m, t in techniques if t["string"] != 2] == [7, 7]
     kinds = sorted(t["kind"] for _, t in techniques)
-    assert kinds == ["hammer"] * 4 + ["slide"] * 2
+    assert kinds == ["hammer"] * 4 + ["slide"] * 6
 
     out = tmp_path / "tech.gp5"
     build.write_gp5(build.build_song(ir), str(out))
@@ -271,12 +274,11 @@ def test_techniques_land_on_the_right_string(tmp_path):
     notes = [n for m in song.tracks[0].measures for v in m.voices
              for b in v.beats for n in b.notes]
     assert sum(1 for n in notes if n.effect.hammer) == 3
-    assert sum(1 for n in notes if n.effect.slides) == 1
+    assert sum(1 for n in notes if n.effect.slides) == 13    # 글자 5 + 사선 8
     transitions = [n for n in notes if n.effect.grace and n.effect.grace.transition
                    != gp.models.GraceEffectTransition.none]
     assert len(transitions) == 2
-    assert all(n.string == 2 for n in notes
-               if n.effect.hammer or n.effect.slides or n in transitions)
+    assert all(n.string == 2 for n in notes if n.effect.hammer or n in transitions)
 
 
 @needs_pdf

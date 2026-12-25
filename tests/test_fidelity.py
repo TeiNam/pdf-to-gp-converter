@@ -430,9 +430,11 @@ def test_fixed_voicings_require_matching_tuning():
     from tab_pdf import chords
 
     drop_d = [64, 59, 55, 50, 45, 38]
-    assert chords.voicing_for("G", drop_d) is None
+    in_drop_d = chords.voicing_for("G", drop_d)
+    assert in_drop_d != chords.VOICINGS["G"]
+    assert chords.voicing_matches("G", in_drop_d, drop_d)
     assert chords.voicing_for("G", [64, 59, 55, 50, 45, 40]) is not None
-    assert chords.voicing_in({"tuning": drop_d}, "G") is None
+    assert chords.voicing_in({"tuning": drop_d}, "G") == in_drop_d
 
 
 def test_uniform_small_font_score_has_no_graces(tmp_path):

@@ -500,7 +500,7 @@ def _build_measure(geo, system, bounds, index, tokens, warn,
                 warn.add(index, "unknown_chord",
                          f"x={beat_x:.1f} 슬래시 beat 앞에 코드명이 없다")
             elif voicing is None:
-                warn.add(index, "unknown_chord", f"{chord} — VOICINGS 에 없음")
+                warn.add(index, "unknown_chord", f"{chord} — 이 튜닝에서 쓸 보이싱을 모른다")
             notes = [{"string": s, "fret": f} for s, f in (voicing or ())]
         elif not notes:
             warn.add(index, "empty_beat",

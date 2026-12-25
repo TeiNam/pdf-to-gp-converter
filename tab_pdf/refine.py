@@ -168,7 +168,12 @@ def _batch_payload(ir: dict, measures: list[dict]) -> str:
 
 
 def _known_voicing_names(ir: dict) -> set[str]:
-    return set(chords.VOICINGS) | set(ir.get("ai_voicings", {}))
+    """보정 없이도 .gp5 에 그릴 수 있는 코드 — 이 악보에 나온 이름까지 본다."""
+    names = set(chords.VOICINGS) | set(ir.get("ai_voicings", {}))
+    for measure in ir["measures"]:
+        names |= {token["name"] for token in measure.get("chord_row", ())}
+        names.add(measure.get("chord_in_effect"))
+    return {name for name in names if chords.voicing_in(ir, name) is not None}
 
 
 def _clean_note(text: str) -> str:

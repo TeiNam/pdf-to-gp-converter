@@ -13,6 +13,13 @@ from tab_pdf import ai, build, chords, corrections, refine, smufl
 STANDARD_TUNING = [64, 59, 55, 50, 45, 40]
 
 
+@pytest.fixture(autouse=True)
+def no_standard_shapes(monkeypatch):
+    """표준 폼이 없는 코드의 경로를 본다 — 흔한 이름을 그대로 쓰려고 폼만 끈다."""
+    monkeypatch.setattr(chords, "standard_voicing", lambda *_: None)
+
+
+
 def _beat(notes=(), *, lyric=None, chord=None, stroke=None, techniques=None,
           from_chord=False):
     return {"x": 0.0, "duration": 8, "dotted": False, "chord": chord,

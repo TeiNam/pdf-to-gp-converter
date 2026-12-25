@@ -267,8 +267,9 @@ def test_a_batch_cannot_reach_outside_its_own_measures():
     assert [w["kind"] for w in result["warnings"]] == ["ai_rejected"]
 
 
-def test_voicing_is_allowed_to_cross_batches():
+def test_voicing_is_allowed_to_cross_batches(monkeypatch):
     """보이싱은 마디에 매이지 않는다 — 범위 검사에 걸리면 안 된다."""
+    monkeypatch.setattr(chords, "standard_voicing", lambda *_: None)
     _, outcome = refine_and_assert(
         _four_measures(),
         lambda *_: {"corrections": [{"op": "voicing", "name": "Bm7",

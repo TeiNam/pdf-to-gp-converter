@@ -136,7 +136,7 @@ def test_voicings_cover_this_song():
 def test_unknown_chord_returns_none_not_a_guess():
     from tab_pdf import chords
 
-    assert chords.voicing_for("Bm7b5") is None
+    assert chords.voicing_for("Cfoo") is None
     assert chords.voicing_for(None) is None
 
 

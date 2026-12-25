@@ -4,7 +4,7 @@ import re
 
 from . import chords
 
-STANDARD_TUNING = (64, 59, 55, 50, 45, 40)      # 1=고음 E … 6=저음 E
+STANDARD_TUNING = chords.STANDARD_TUNING
 
 # 악보 머리글의 한국어 항목 라벨 → IR 필드. 글리프 스트림에 공백이 없어 라벨을
 # 접두어로 떼어낸다 ('노래중식이' → 노래 + 중식이).

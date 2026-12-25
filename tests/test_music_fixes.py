@@ -6,7 +6,7 @@ import guitarpro as gp
 import pymupdf
 import pytest
 
-from tab_pdf import ai, build, extract, geometry, refine
+from tab_pdf import ai, build, chords, extract, geometry, refine
 
 PDF = Path(__file__).resolve().parents[1] / "pdf" / "나는반딧불.pdf"
 SYSTEM = geometry.System(
@@ -280,6 +280,12 @@ def test_beamed_pickup_does_not_keep_the_original_duration_warning(tmp_path):
     assert not any(w["kind"] == "duration_mismatch" for w in warn.items)
 
 
+@pytest.fixture
+def no_standard_shapes(monkeypatch):
+    """표준 폼이 없는 코드의 경로를 본다 — 흔한 이름을 그대로 쓰려고 폼만 끈다."""
+    monkeypatch.setattr(chords, "standard_voicing", lambda *_: None)
+
+
 def unknown_chord_ir(*names):
     """실제 추출 경로에서 경고를 만든다. AI 보이싱으로 해결할 슬래시 마디."""
     xs = [60. + i * 80 for i in range(len(names))]
@@ -291,7 +297,8 @@ def unknown_chord_ir(*names):
     return song_for([result], warnings=warn.items)
 
 
-def test_ai_voicing_clears_resolved_warning_and_cli_exits_successfully(tmp_path, monkeypatch):
+def test_ai_voicing_clears_resolved_warning_and_cli_exits_successfully(
+        tmp_path, monkeypatch, no_standard_shapes):
     import convert
 
     ir = unknown_chord_ir("Am7")
@@ -320,7 +327,8 @@ def test_ai_voicing_clears_resolved_warning_and_cli_exits_successfully(tmp_path,
     assert [w["kind"] for w in ir["warnings"]] == ["unknown_chord"], "원본 IR은 보존한다"
 
 
-def test_ai_keeps_only_unresolved_chords_and_preserves_other_warnings():
+def test_ai_keeps_only_unresolved_chords_and_preserves_other_warnings(
+        no_standard_shapes):
     ir = unknown_chord_ir("Am7", "Bm7")
     unrelated = {"measure": 0, "kind": "duration_mismatch", "detail": "기존 길이 오류"}
     ir["warnings"].append(unrelated)

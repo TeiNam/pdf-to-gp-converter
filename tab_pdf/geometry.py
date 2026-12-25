@@ -42,6 +42,10 @@ STAFF_GROUP_RATIO = 1.6
 # 이 안의 배율 차이는 문턱들의 여유로 흡수된다 — 좌표를 건드리지 않는다
 # (합성 악보의 8pt 타브 간격은 기준보다 4% 넓지만 그대로 읽힌다)
 SCALE_TOLERANCE = 0.05
+# 선으로 그린 빔의 최소 굵기 (pt). 이보다 가는 사선은 슬라이드 후보다 (실측 0.48)
+MIN_BEAM_WIDTH = 0.8
+# 사선으로 볼 가로·세로 최소 크기 (pt) — 실측 슬라이드는 8~12 x 7~11
+MIN_SLANT_EXTENT = 2.5
 
 
 @dataclass(frozen=True)
@@ -87,6 +91,16 @@ class Curve:
 
 
 @dataclass(frozen=True)
+class Slant:
+    """가는 사선의 양 끝점 (x0 < x1). 슬라이드 표시인지는 해석하지 않는다."""
+
+    x0: float
+    y0: float
+    x1: float
+    y1: float
+
+
+@dataclass(frozen=True)
 class Glyph:
     x: float          # baseline origin x
     y: float          # baseline origin y
@@ -103,6 +117,7 @@ class PageGeometry:
     glyphs: list[Glyph] = field(default_factory=list)
     curves: list[Curve] = field(default_factory=list)
     beams: list[Beam] = field(default_factory=list)
+    slants: list[Slant] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -165,13 +180,28 @@ def _drawing_beams(drawing, scale: float = 1.0):
                 yield beam
     elif (fill is None and drawing.get("color") is not None
           and all(c <= 0.1 for c in drawing["color"])
-          and 0.8 * scale <= (drawing.get("width") or 0) <= 4.0 * scale):
+          and MIN_BEAM_WIDTH * scale <= (drawing.get("width") or 0) <= 4.0 * scale):
         for item in items:
             if item[0] != "l":
                 continue
             a, b = sorted(item[1:], key=lambda p: p.x)
             if b.x - a.x >= 3.0 * scale and abs(b.y - a.y) <= (b.x - a.x) / 2:
                 yield Beam(a.x, a.y, b.x, b.y)
+
+
+def _drawing_slants(drawing, scale: float = 1.0):
+    """검은 가는 사선. 빔(두꺼운 선)과 삽화(채운 도형)는 받지 않는다."""
+    color = drawing.get("color")
+    if (drawing.get("fill") is not None or color is None
+            or any(c > 0.1 for c in color)
+            or (drawing.get("width") or 0) >= MIN_BEAM_WIDTH * scale):
+        return
+    for item in drawing["items"]:
+        if item[0] != "l":
+            continue
+        a, b = sorted(item[1:], key=lambda p: p.x)
+        if min(b.x - a.x, abs(b.y - a.y)) >= MIN_SLANT_EXTENT * scale:
+            yield Slant(a.x, a.y, b.x, b.y)
 
 
 def page_scale(hlines: list[HLine], glyphs: list[Glyph]) -> float:
@@ -242,6 +272,8 @@ def _normalized(geo: PageGeometry, scale: float) -> PageGeometry:
                 for c in geo.curves],
         beams=[Beam(b.x0 / scale, b.y0 / scale, b.x1 / scale, b.y1 / scale)
                for b in geo.beams],
+        slants=[Slant(s.x0 / scale, s.y0 / scale, s.x1 / scale, s.y1 / scale)
+                for s in geo.slants],
     )
 
 
@@ -259,6 +291,7 @@ def load_page_geometry(page) -> PageGeometry:
     # 좌우 끝점만 남긴다 — 음악적 해석(타이인지)은 extract 의 몫이다.
     for drawing in page.get_drawings():
         geo.beams.extend(_drawing_beams(drawing, scale))
+        geo.slants.extend(_drawing_slants(drawing, scale))
         points = [point for item in drawing["items"] if item[0] == "c"
                   for point in (item[1], item[4])]
         if points:

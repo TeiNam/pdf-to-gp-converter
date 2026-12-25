@@ -58,9 +58,9 @@ MAX_FRET = 24
 UNUSED_STRING = -1
 # 사람 손이 짚을 수 없는 보이싱을 거른다. 하이코드 바레가 4프렛을 쓰므로 여유를 둔다
 MAX_VOICING_SPAN = 6
-# 코드 표기가 beat 에 적용된다고 볼 x 여유 (pt) — extract.CHORD_APPLY_SLACK 과
-# 같은 값이다 (extract 를 import 하면 계층이 뒤집혀 값만 복제한다)
-CHORD_X_SLACK = 5.0
+# `chord_row` 의 x 는 추출기가 적용될 beat 에 맞춰 둔 값이다. 반올림 오차만 봐준다
+# (glyphs.CHORD_X_EPSILON 과 같다 — import 하면 계층이 뒤집혀 값만 복제한다)
+CHORD_X_SLACK = 0.1
 # 가사 재배치에서 음절 하나가 원래 자리에서 움직일 수 있는 최대 beat 수.
 # 크라우딩 해소는 이웃 beat 으로 한두 칸이면 충분하다 — 상한이 없으면
 # PDF 에 심은 프롬프트 인젝션이 마디의 가사를 전부 한 beat 에 몰 수 있다.

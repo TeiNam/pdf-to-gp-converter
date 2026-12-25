@@ -29,14 +29,14 @@ from .header import STANDARD_TUNING
 # 기존 호출부와 테스트가 쓰는 이름을 유지한다.
 from .glyphs import (
     MAX_FRET_GLYPH_SIZE, GRACE_SIZE_MIN_DELTA, TUPLET_3, BEAT_CLUSTER_TOLERANCE,
-    CHORD_CHAR_GAP, CHORD_APPLY_SLACK, STROKE_X_WINDOW, SAME_BASELINE_TOLERANCE,
+    CHORD_CHAR_GAP, CHORD_APPLY_SLACK, CHORD_X_EPSILON, STROKE_X_WINDOW, SAME_BASELINE_TOLERANCE,
     LETTER_ADJACENCY_GAP, KERNED_DIGIT_INK_GAP, MAX_FRET, KERNED_DIGIT_ORIGIN_GAP,
     SMUFL_SLASH_RANGE, SMUFL_ARTICULATION_RANGE, SMUFL_TIMESIG_DIGIT_RANGE,
     TECHNIQUE_GLYPHS, PRIVATE_USE_RANGE, SMUFL_REST_RANGE, X_NOTEHEAD,
     SMUFL_STROKE_DOWN, SMUFL_STROKE_UP, _in_range, build_letter_index,
     _has_adjacent_letter, _grace_cutoff, _fret_glyphs, _grace_glyphs,
     _merge_two_digit_frets, _slash_xs, _dead_glyphs, _rest_glyphs, CHORD_ROW_TOLERANCE,
-    _chord_char, _chord_tokens, _chord_at, _stroke_at, _techniques, _annotation_glyphs,
+    _chord_char, _chord_tokens, _chord_at, snap_chord_tokens, _stroke_at, _techniques, _annotation_glyphs,
     _cluster, _classify, _UNSUPPORTED_TAB_RANGES, _warn_unsupported, _beat_notes,
 )
 
@@ -120,7 +120,7 @@ def _assign_row_chords(beats: list[dict], tokens, bounds, index, warn, tuning,
         if not (x0 <= token_x < x1):
             continue
         anchor = next((i for i, b in enumerate(sounding)
-                       if b["x"] >= token_x - CHORD_APPLY_SLACK), None)
+                       if b["x"] >= token_x - CHORD_X_EPSILON), None)
         if anchor is None:
             leftover = name         # 마디 끝 선행 표기 — 다음 마디 몫이다
             continue
@@ -239,6 +239,7 @@ def _polyphonic_measure(geo, system, bounds, index, tokens, warn, time_sig,
     _voice_of_marks(geo, system, bounds, notes, rests, frets, graces,
                     raw_frets + graces, assigned)
     _warn_unsupported(geo, system, x0, x1, index, warn)
+    tokens = snap_chord_tokens(tokens, _cluster([g.x for g in notes + rests]), bounds)
     pending_voices = [_pending_voice(g, notes, assigned, system)
                       for g in pending_graces or []]
     parts = []
@@ -359,6 +360,8 @@ def _build_measure(geo, system, bounds, index, tokens, warn,
     articulations = _articulations(geo, system, x0, x1)
     beat_xs = _cluster([g.x for g in fret_glyphs + dead_glyphs + rest_glyphs]
                        + slash_xs)
+    if _voice is None:                  # 성부 모드는 두 성부의 beat 을 합쳐 이미 맞췄다
+        tokens = snap_chord_tokens(tokens, beat_xs, bounds)
     note_glyphs = fret_glyphs + dead_glyphs + [
         g for g in geo.glyphs
         if x0 <= g.x < x1 and _in_range(g.char, SMUFL_SLASH_RANGE)

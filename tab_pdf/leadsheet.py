@@ -1,13 +1,12 @@
 """타브 없이 오선·코드·가사만 있는 악보(멜로디 악보)를 IR 로 만든다.
 
-기타 파트가 적혀 있지 않으므로 코드명마다 표준 폼을 다음 코드까지 길게 울린다. 원본에
-없는 리듬을 지어내지 않으면서 코드가 들리고 다이어그램이 보이게 하는 최소한이다.
+기타 파트가 적혀 있지 않으므로 코드명에서 반주를 만든다 (accompaniment).
 """
 
 import re
 from itertools import zip_longest
 
-from . import chords, durations, geometry, glyphs, header, marks, smufl, staves, vocal
+from . import accompaniment, chords, durations, geometry, glyphs, header, marks, smufl, staves, vocal
 from .durations import EPSILON
 
 # 아래는 줄 간격의 배수다
@@ -24,7 +23,8 @@ MAJOR_KEYS = {0: "C", 1: "G", 2: "D", 3: "A", 4: "E", 5: "B", 6: "F#", 7: "C#",
               -1: "F", -2: "Bb", -3: "Eb", -4: "Ab", -5: "Db", -6: "Gb", -7: "Cb"}
 
 
-def extract_measures(pages, warn, default_sig, tuning) -> dict | None:
+def extract_measures(pages, warn, default_sig, tuning, *, style=accompaniment.AUTO,
+                     tempo: int | None = None, default_tempo: int = 80) -> dict | None:
     """모든 쪽의 오선을 읽는다. 음이 있는 오선이 없으면 None."""
     collector = vocal.Collector()
     measures: list[dict] = []
@@ -44,6 +44,7 @@ def extract_measures(pages, warn, default_sig, tuning) -> dict | None:
                                  limit=below.top - below.spacing if below else None)
             signatures = marks.detect_time_signatures(
                 geo, geometry.System(staff.ys, ()), len(measures), warn)
+            doubled = {bar.left for bar in bars if bar.right > bar.left}
             line = []
             for raw in raws:
                 x0, x1 = raw.bounds
@@ -57,6 +58,7 @@ def extract_measures(pages, warn, default_sig, tuning) -> dict | None:
                     "chord_in_effect": None, "key_fifths": raw.fifths,
                     **({"repeat_open": True} if x0 in opens else {}),
                     **({"repeat_close": True} if x1 in closes else {}),
+                    **({"_double_end": True} if x1 in doubled else {}),
                     "_raw": raw, "_spacing": staff.spacing})
             if signatures:
                 time_sig = signatures[-1][1]
@@ -71,8 +73,10 @@ def extract_measures(pages, warn, default_sig, tuning) -> dict | None:
     _extend_voltas(measures)
     _shorten_boundaries(measures, warn)
     extra = collector.finish(measures, warn)
-    _strum(measures, tuning, warn)
-    return {"measures": measures, "extra_lyric_rows": extra, "first": first}
+    tempo = tempo or read_tempo(*first)
+    _accompany(measures, tuning, style, tempo or default_tempo, warn)
+    return {"measures": measures, "extra_lyric_rows": extra, "first": first,
+            "tempo": tempo}
 
 
 # ── 표기 읽기 ────────────────────────────────────────────────────────────────
@@ -172,25 +176,39 @@ def _shorten_boundaries(measures, warn) -> None:
                      f"{round(shorter)}/{denominator} 로 줄였다")
 
 
-# ── 코드 울리기 ──────────────────────────────────────────────────────────────
-def _strum(measures, tuning, warn) -> None:
-    """코드마다 다음 코드까지 울리는 화음을 기타 beat 으로 놓는다."""
+# ── 반주 ─────────────────────────────────────────────────────────────────────
+def _accompany(measures, tuning, style, tempo, warn) -> None:
+    """코드 구간을 정하고 구간별 주법으로 기타 beat 을 채운다."""
+    breaks = {i for i, measure in enumerate(measures) if i and (
+        measures[i - 1].pop("_double_end", False) or measures[i - 1].get("repeat_close")
+        or {"repeat_open", "direction"} & measure.keys())}
+    measures[-1].pop("_double_end", None)
+    styles = (accompaniment.choose_styles(measures, breaks, tempo)
+              if style == accompaniment.AUTO else [style] * len(measures))
     current, carried = None, None
-    for measure in measures:
+    for measure, chosen in zip(measures, styles):
         raw = measure.pop("_raw")
         target = durations.target_quarters(*measure["time_sig"])
         onsets, lead = _chord_onsets(measure, raw, target, measure.pop("_spacing"))
         if carried is not None:
             onsets.setdefault(0.0, carried)
         carried = lead
-        if 0.0 not in onsets:
-            onsets[0.0] = current
+        onsets.setdefault(0.0, current)
         measure["chord_in_effect"] = current
         times = sorted(onsets)
+        segments = []
         for start, stop in zip(times, times[1:] + [target]):
             current = onsets[start]
-            measure["beats"] += _held(current, stop - start, raw, start / target,
-                                      tuning, measure["index"], warn)
+            voicing = chords.voicing_for(current, tuning) if current else None
+            if current and voicing is None:
+                warn.add(measure["index"], "unknown_chord",
+                         f"{current} — 이 튜닝에서 쓸 보이싱을 모른다")
+            segments.append(accompaniment.Segment(start, stop, current, voicing or ()))
+        measure["style"] = chosen
+        measure["beats"] = accompaniment.play(segments, chosen, measure["time_sig"], tempo)
+        x0, x1 = raw.bounds
+        for beat in measure["beats"]:
+            beat["x"] = round(x0 + (x1 - x0) * beat.pop("start") / target, 2)
 
 
 def _chord_onsets(measure, raw, target, sp) -> tuple[dict[float, str], str | None]:
@@ -230,22 +248,6 @@ def _chord_onsets(measure, raw, target, sp) -> tuple[dict[float, str], str | Non
 
 def _on_grid(time: float, unit: float) -> bool:
     return abs(time / unit - round(time / unit)) < EPSILON
-
-
-def _held(name, quarters, raw, ratio, tuning, index, warn) -> list[dict]:
-    """화음 하나를 붙임줄로 이어 정확히 `quarters` 박 울린다. 코드가 없으면 쉰다."""
-    voicing = chords.voicing_for(name, tuning) if name else None
-    if name and voicing is None:
-        warn.add(index, "unknown_chord", f"{name} — 이 튜닝에서 쓸 보이싱을 모른다")
-    x = round(raw.bounds[0] + (raw.bounds[1] - raw.bounds[0]) * ratio, 2)
-    return [{
-        "x": x, "duration": part.value, "dotted": part.dotted,
-        "tuplet": list(part.tuplet) if part.tuplet else None,
-        "rest": name is None, "chord": name, "from_chord": name is not None,
-        "stroke": None, "lyric": None, "techniques": [],
-        "notes": [{"string": s, "fret": f, **({"tie": True} if order else {})}
-                  for s, f in voicing or ()],
-    } for order, part in enumerate(durations.rest_durations(quarters))]
 
 
 # ── 머리글 ───────────────────────────────────────────────────────────────────

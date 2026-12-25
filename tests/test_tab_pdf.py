@@ -187,7 +187,11 @@ def test_gp5_records_strum_direction(tmp_path):
     ir_strokes = [b for m in ir["measures"] for b in m["beats"] if b["stroke"]]
     # PDF 안의 실제 스트로크 글리프 수와 같아야 한다 (독립 oracle).
     # 시스템 범위를 제한하지 않았을 때는 다른 시스템 기호까지 집어 27개로 부풀었다.
-    assert len(ir_strokes) == _count_stroke_glyphs(), f"IR 스트로크 {len(ir_strokes)}개"
+    # 방향은 25마디에만 적혀 있고, 뒤의 슬래시 마디는 같은 오르내림을 이어 간다
+    written = [b for b in ir["measures"][24]["beats"] if b["stroke"]]
+    assert len(written) == _count_stroke_glyphs(), f"적힌 스트로크 {len(written)}개"
+    slashes = [b for m in ir["measures"] for b in m["beats"] if b["from_chord"]]
+    assert len(ir_strokes) == len(slashes) == 241
 
     out = tmp_path / "stroke.gp5"
     build.write_gp5(build.build_song(ir), str(out))

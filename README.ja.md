@@ -14,6 +14,8 @@
 
 [English](README.md) · [한국어](README.ko.md) · **日本語**
 
+<img src="docs/assets/demo.gif" alt="Morning Arpeggio というギタータブ譜の PDF を 1 つのコマンドで変換し、できた .gp5 ファイルを Guitar Pro で開くと同じ音・コード・曲名が表示されるまでの流れ" width="800">
+
 </div>
 
 pdf-to-gp-converterは、浄書された楽譜PDFから音符、リズム、コード、韓国語の歌詞を読み取り、Guitar Proの

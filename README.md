@@ -1,191 +1,117 @@
+<div align="center">
+
 # pdf-to-gp-converter
 
-![Python](https://img.shields.io/badge/Python-3.10%2B-blue.svg)
-![PyMuPDF](https://img.shields.io/badge/PyMuPDF-1.28-blue.svg)
-![PyGuitarPro](https://img.shields.io/badge/PyGuitarPro-0.11-blue.svg)
-![License](https://img.shields.io/badge/License-MIT-green.svg)
+**Turn a PDF guitar tab or lead sheet into an editable Guitar Pro file**
+
+[![License](https://img.shields.io/badge/License-MIT-green)](LICENSE)
+
+![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
 
 [![Buy Me A Coffee](https://img.shields.io/badge/Buy%20Me%20A%20Coffee-FFDD00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/teinam)
 
-Finale·Sibelius 로 조판된 **PDF 기타 타브 악보와 멜로디 악보**를 Guitar Pro `.gp5` 로
-변환하는 CLI.
+[Supported PDFs](#supported-pdfs) · [Quick Start](#quick-start) · [AI correction](#optional-ai-correction) · [Limits](#limits) · [Guide](docs/guide.md)
 
-PDF 의 텍스트와 벡터 도형에서 프렛 숫자·마디선·빔·코드명·가사·연주법 표기를 읽어
-음악적 중간표현(IR)을 만들고, 그것을 `.gp5` 로 조립한다. 선택적으로 AI 보정 단계를
-붙여 코드가 뜻을 몰라 흘린 표기(악센트·뮤트 노트·가사 배치)를 채운다.
+**English** · [한국어](README.ko.md) · [日本語](README.ja.md)
 
-```
-extract (결정론적)  →  refine (AI 제안, 선택)  →  corrections (검증)  →  build
-```
+</div>
 
-## 쓰는 법
+pdf-to-gp-converter is a command-line tool that reads the notes, rhythm, chords and Korean lyrics in an
+engraved score PDF and writes a Guitar Pro `.gp5` file. It is for guitarists who have a score only as a PDF
+and would rather check a converted file than re-enter every bar by hand.
+
+## Why use it
+
+- **Keep the details, not just the fret numbers.** Rhythm, chord diagrams, strokes, hammer-ons, slides, ties, repeats and capo come across too.
+- **Get the vocal line as its own track.** The sung melody goes to a Vocal track with Korean lyrics attached to the notes.
+- **Get a guitar part from a lead sheet.** With no tab on the page, the tool arranges fingerstyle and strummed accompaniment from the chord names.
+- **Know which bars to check.** Doubtful bars are listed by number, and the command exits with code 1.
+- **Stay offline by default.** Conversion runs on your computer. Nothing is sent anywhere unless you add `--ai`.
+
+## Supported PDFs
+
+The PDF must come from notation software, with selectable text and vector lines. The tool was built around
+Finale scores.
+
+| PDF | Result |
+|---|---|
+| Guitar tab: a five-line melody staff paired with a six-line tab | Converted. This is the main target |
+| Lead sheet: one melody staff per system with chord names, no tab | Converted. The guitar part is a generated arrangement, not a transcription |
+| Scores using SMuFL fonts, or older Finale and Sibelius fonts (Maestro, Opus, Petrucci, Sonata) | Music symbols are recognized |
+| Tab without a melody staff above it | Rejected |
+| Scanned or photographed score (no text layer) | Rejected. There is no OCR |
+| Bass or seven-string tab, piano or band score | Not supported |
+
+Other notation programs such as MuseScore and Dorico have not been tested.
+
+## Quick Start
+
+You need Git, [uv](https://docs.astral.sh/uv/) and a supported PDF. Python 3.15 does not work yet because a
+dependency has no build for it, so the commands pin 3.14.
 
 ```bash
-uv run convert.py pdf/곡이름.pdf                       # gp/곡이름.gp5 로 저장
-uv run convert.py pdf/곡이름.pdf --artist 아티스트 --tempo 90
-uv run convert.py pdf/곡이름.pdf --ai                  # AI 보정까지
-uv run convert.py pdf/곡이름.pdf --ir gp/곡이름.ir.json # 중간표현 덤프 (디버그)
-uv run convert.py pdf/곡이름.pdf --open                # 저장 후 Guitar Pro 8 로 열기
-uv run convert.py pdf/곡이름.pdf --lyrics beat          # 가사를 beat 텍스트로 (아래 참고)
-uv run convert.py pdf/곡이름.pdf --tuning DADGBE --capo 2  # 대체 튜닝·카포
+git clone https://github.com/TeiNam/pdf-to-gp-converter.git
+cd pdf-to-gp-converter
+uv sync --python 3.14
+uv run convert.py path/to/score.pdf --tempo 90
 ```
 
-머리글에 `Capo N` 표기가 있으면 자동으로 읽는다 — `--capo` 가 그것을 이긴다.
+The result is saved as `score.gp5` in a `gp` folder next to your PDF. If the PDF is in a folder named `pdf`, the
+`gp` folder is created beside that folder instead. Messages are in Korean. This is the output for a two-bar test score (title, bars, beats and notes, saved file):
 
-### 만들어지는 트랙
+```text
+제목   : score
+마디   : 2  (표기법 {'fret': 2})
+beat   : 8   노트: 8
+저장   : /path/to/gp/score.gp5
+```
 
-| 트랙 | 타브 악보 | 멜로디 악보 (타브 없이 오선·코드·가사) |
-|---|---|---|
-| Guitar | 타브 그대로 | 코드명으로 **만든 반주** (아래) |
-| Vocal | 오선의 노래 선율 | 오선의 노래 선율 |
+Open the file in Guitar Pro and compare it with the PDF before you rely on it.
 
-### 멜로디 악보의 기타 반주
+## More examples
 
-멜로디 악보에는 기타 파트가 적혀 있지 않다. 코드명과 표준 폼으로 반주를 만든다 — 옮겨
-적은 것이 아니라 편곡이며, 원곡의 연주와 다르다.
+```bash
+uv run convert.py score.pdf --title "My Song" --artist "Me"  # Set the title and artist
+uv run convert.py score.pdf --tuning DADGBE --capo 2         # Alternate tuning and capo
+uv run convert.py lead-sheet.pdf --style finger              # Choose the accompaniment style
+uv run convert.py score.pdf -o out/song.gp5 --open           # Choose the output file, then open it in Guitar Pro 8 (macOS)
+```
 
-| `--style` | 반주 |
-|---|---|
-| `auto` (기본) | 선율이 낮은 구간은 핑거스타일, 높은 구간(후렴)은 스트로크 |
-| `finger` | 8분 아르페지오. 베이스는 코드의 최저음, 12/8 은 세 음씩 |
-| `strum` | 2·4박에 악센트를 둔 16비트 스트로크. 104 BPM 보다 빠르면 8비트 |
-| `hold` | 코드를 다음 코드까지 길게 울린다 |
+If the score has no tempo mark, the tool uses 80 BPM and says so. Set the real tempo with `--tempo`.
+The [guide](docs/guide.md) (in Korean) covers every accompaniment style, lyric placement and exit codes.
 
-`auto` 는 겹세로줄·도돌이표·네 마디 악구에서 주법을 바꾸고, 나눈 구간을 화면과 GP 의
-섹션 표시(`Fingerstyle`·`Stroke`)로 알린다. 음역 차가 거의 없는 곡은 빠르기로 하나를
-고른다 — 틀리면 `finger` 나 `strum` 으로 지정한다.
+## Optional AI correction
 
-타브 악보의 스트로크 방향은 첫 마디에만 적혀 있으면 뒤의 슬래시 마디로 이어 간다. 적힌
-방향이 16비트 오르내림과 다르면 채우지 않는다.
-
-### 가사를 어디에 담는가
-
-가사는 Vocal 트랙의 음에 한 음절씩 붙는다 (선율이 없는 악보는 Guitar 트랙).
-
-`--lyrics row` (기본) 는 GP5 가사 줄에 넘기고 **GP 가 음표에 분배**하게 한다. GP8 은
-쉼표와 붙임줄로 이어진 음을 건너뛰며, 그 규칙에 맞춰 토막을 만든다 (GP8 화면으로 확인).
-
-`--lyrics beat` 는 배정을 `Beat.text` 에 그대로 박는다. 분배 규칙에 기대지 않지만 가사
-전용 자리가 아니라 텍스트 줄에 붙고 1절만 담는다. 두 모드는 배타다.
-
-### 한글이 깨져 보이면
-
-터미널에서 `open` 으로 Guitar Pro 를 켜면 `LANG=…UTF-8` 을 물려받아 GP5 의 한글을 잘못
-읽는다. `--open` 은 그 변수를 빼고 연다. 이미 깨진 채 켜져 있으면 Guitar Pro 를 끝내고
-Finder 나 `--open` 으로 다시 연다.
-
-결함성 경고가 하나라도 있으면 종료 코드 1 을 돌려준다. 결과를 그대로 믿지 말라는 뜻이다.
-AI 보정으로 음과 보이싱이 채워진 코드의 경고는 최종 결과에서 제거한다.
-미해결 코드 경고와 실패한 AI 배치 기록은 남는다.
-
-## AI 보정
-
-`--ai` 는 `.env` 설정을 읽는다. `.env.example` 을 복사해서 채운다.
+`--ai` asks a language model to fill in markings the converter saw but could not interpret, such as accents,
+muted notes and crowded lyrics. You do not need it for a normal conversion.
 
 ```bash
 cp .env.example .env
+# Fill in .env, then:
+uv run convert.py score.pdf --ai
 ```
 
-설정은 OpenAI 형식 하나로 통일했다. `OPENAI_BASE_URL` 만 바꿔서 ollama·MLX·vLLM·
-LM Studio·OpenRouter·OpenAI 를 쓰고, Bedrock 은 베어러 토큰으로 Converse API 를
-직접 부른다 (Bedrock 의 OpenAI 호환 엔드포인트는 Anthropic 모델을 받지 않는다).
+- **Models:** `.env.example` is set up for Claude Opus 5 on Amazon Bedrock and needs `AWS_BEARER_TOKEN_BEDROCK`. You can switch to OpenAI or any OpenAI-compatible server, including local ones such as Ollama.
+- **What is sent:** notes, chord names, lyrics and symbol positions as text. No page images are sent.
+- **What it can change:** techniques, lyric placement, chord names and chord shapes. Every suggestion is checked before use. Frets and rhythms read from the page are never changed.
+- **Cost check:** `--ai-limit 1` sends only the first four bars. Results can vary between runs.
 
-**AI 에게 이미지를 주지 않는다.** PDF 텍스트 레이어에 심볼의 정체(유니코드
-코드포인트)와 정확한 좌표가 이미 다 있어서, 페이지를 렌더해 읽히면 오히려 정보를
-잃는다. 덕분에 이미지를 못 보는 로컬 소형 모델도 그대로 쓸 수 있다.
+## Limits
 
-### AI 가 할 수 있는 것과 못 하는 것
+- Lyrics are read only when the score has Korean lyrics. All-English lyrics are skipped.
+- Titles, artists and lyrics can use only characters in the Korean cp949 encoding. A character such as `é` or `駆` stops the conversion.
+- Tab scores in a time signature other than 4/4 are converted but always end with a warning, because that path has not been checked against real scores.
+- Trills, tremolo, tempo changes such as ritardando, and ties across line breaks in tab are not carried over.
 
-AI 는 네 가지만 제안할 수 있고, 모두 `tab_pdf/corrections.py` 의 검증을 통과해야
-IR 에 닿는다. 버려진 제안은 전부 경고로 남는다 (`--ir` 에 이유가 적힌다).
+See the [full list of what is and is not converted](docs/guide.md#무엇이-옮겨지고-무엇이-안-옮겨지는가) (in Korean).
 
-| 제안 | 검증 |
-|---|---|
-| 연주법 | GP5 로 옮길 수 있는 16종만. 한 줄 표기는 그 beat 에 실제로 있는 줄만. 악센트류는 박 전체 |
-| 가사 배치 | 마디 음절을 순서대로 이어붙인 글자열이 원본과 **완전히 같아야** 한다 |
-| 코드명 | 추출기가 코드 행에서 실제로 읽은 이름만 |
-| 보이싱 | 음정으로 검증 — 코드에 없는 음이 섞이거나 이름이 주장하는 음이 빠지면 거부 |
+## Contributing
 
-**음정·리듬은 AI 에게 묻지 않는다.** 프렛과 줄은 글리프 좌표에서 결정론적으로
-나오므로 손댈 이유가 없다.
+Setup and tests are in the [development section](docs/guide.md#개발) of the guide (in Korean).
+Do not attach copyrighted scores to issues or pull requests.
 
-## 무엇이 옮겨지고 무엇이 안 옮겨지는가
+## License
 
-옮겨진다 — 음정·줄·프렛(중심 정렬된 두 자리 프렛 화음 포함),
-리듬(빔·꼬리·붙임점, 쉼표를 포함한 셋잇단, 12/8의 점온음표),
-쉼표, 마디·박자표(중간 변경·12/8·common/cut 포함), 못갖춘마디, 코드
-다이어그램(프렛 마디 포함), 가사(다절은 GP5 가사 줄 2~5), 스트로크 방향,
-해머온·풀오프·슬라이드(`S`·`S.D` 글자와 사선 `╱`), 악센트·마르카토·스타카토, 뮤트 노트(X 헤드),
-꾸밈음(grace)과 주음으로의 슬라이드·해머온, 줄별 타이,
-세뇨·코다·D.S. al Coda·Fine·반복 바라인, 장조·단조 조성, 카포·대체 튜닝,
-노래 선율(음높이·음가·임시표·붙임줄·셋잇단·겹친 두 성부).
-
-멜로디 악보에서는 곡 중간의 전조, 1·2번 괄호, 점음표 기준까지 포함한 빠르기(`♩=92`),
-낮은음자리표도 옮긴다. SMuFL 이전 폰트(Maestro·Opus)의 기호를 읽는다.
-
-같은 위치의 음·쉼표, 반대 방향 기둥, 음과 함께 놓인 온쉼표로 구분되는 두 성부는
-GP5의 두 성부에 각각 기록한다. 두 성부는 하나의 시간축을 공유해 같은 x 의 음이
-같은 시각에 시작하고, 타브가 생략한 쉼표는 채워 넣는다. 성부 판정은 마디마다 한다.
-마디 중앙의 온쉼표는 첫·끝 마디에서도 원래 박자표 길이(7/8 이면 3.5박)를 유지한다.
-
-조성은 `Am`·`F# minor`·`Bb Major`·`Cmaj` 표기를 읽고, GP5 조표 범위를 넘는 조(`Gbm`)는
-이명동음 조로 옮긴다. 못 읽은 조성 표기는 `key_unreadable` 경고로 남는다.
-PDF 배율이 달라도(확대·축소 내보내기) staff 선 간격으로 좌표를 정규화해 같게 읽는다.
-
-안 옮겨진다 — 가사 늘임표(`-`), 템포 계열 지시(ritardando), 트릴·트레몰로,
-테누토, 시스템(줄바꿈) 경계를 건너는 타이, 성부를 건너는 타이(GP5 는 같은 성부의
-앞 음만 잇는다 — `tie_across_voices` 경고), 노트당 두 개 이상의 꾸밈음, 선율의 꾸밈음,
-타브 악보의 1·2번 괄호와 겹세로줄.
-반영하지 못한 표기는 경고로 집계돼 화면에 나온다.
-
-코드명만 있는 슬래시 구간은 **표준 폼**으로 채운다 — 손으로 검증한 표, 개방현 폼,
-바레 폼 순으로 찾고 튜닝에 비춰 음정이 맞는 것만 쓴다. 분수 코드(`D/F#`)는 지정된
-베이스를 최저음에 둔다. 악보는 코드명만 말하므로 원곡 연주자의 폼과 다를 수 있다.
-폼을 못 찾은 코드는 무음으로 두고 `unknown_chord` 경고를 남긴다.
-
-## 알려진 한계
-
-- **재현성 없음** — Claude 5 계열이 `temperature` 를 거부해 온도를 고정할 수 없다.
-  같은 입력에도 실행마다 보정 결과가 조금씩 다르다.
-- **선율의 음가가 안 맞는 마디** — 음가 합이 박자표와 다르면 셋잇단과 두 성부를 시도하고,
-  그래도 안 맞으면 x 간격으로 추정해 `melody_mismatch` 로 알린다. 실제 악보 8곡 551마디 중
-  3마디다. 2절용 작은 음표가 본 음표와 겹친 마디는 본 음표만 옮긴다.
-- **가수·제목** — 멜로디 악보의 가수 이름에 `노래` 라벨이 없으면 읽지 못한다. `--artist` 로
-  지정한다. 제목은 파일명이다.
-- **가사 폰트는 파일이 담지 못한다** — GP5 포맷에는 폰트·스타일 정보가 없다
-  (헤더가 담는 건 용지·여백·머리말 템플릿뿐). GP8 이 자기 기본 스타일로 그리고,
-  가사 줄과 beat 텍스트의 기본 폰트가 다르다. 바꾸려면 GP8 스타일시트에서 고치고
-  `.gp` 로 저장한다 — 그 컨테이너는 스타일시트를 담는다
-  (`Content/Stylesheets/score.gpss`). 매번 적용되게 하려면 GP8 기본 스타일시트로
-  저장할 것.
-- **한글 가사 전용** — 한글이 있는 행을 가사로 본다. 로마자 행은 한글 가사와 같은 높이일
-  때만 가사로 받는다. 전부 영문인 악보의 가사는 읽지 못한다.
-- **음가 단서가 부족한 타브** — 빔·꼬리로 확정한 음가는 고정하고, 나머지는
-  x 간격과 마디 합으로 추정한다. 기둥만 있는 타브의 2분·4분음표는 구별하지 못한다.
-- **셋잇단은 묶음별로 판정** — 빔이 정확히 세 음을 묶으면 그 묶음을 셋잇단으로
-  확정한다. 빔이 없거나 음 수가 다르면(4분+8분 셋잇단 등) 표기 주변 이벤트에
-  셋잇단 후보만 열고 마디 합 풀이에 맡긴다. 윗단 오선에만 '3'이 있으면 모든 타브
-  음가가 확정되고, 해당 세 음의 빔과 마디 합이 유일하게 일치할 때만 반영한다.
-- **두 성부의 길이 추정** — 쉼표 글리프의 길이는 정확한 제약으로 쓴다. 음의 확정
-  길이(빔·꼬리)는 다음 이벤트까지의 x 간격과 맞으면 정확한 제약으로, x 간격이 1.75배
-  넘게 길면 뒤에 쉼표가 생략된 것으로 본다 — 그 사이 애매한 조판에서는 잘못 읽을 수
-  있다(`duration_mismatch` 로 드러난다). 길이 단서가 없는 음은 같은 성부의 다음 음까지
-  울린다고 본다. 두 성부가 3:2 폴리리듬으로 엇갈리면 공통 시간축을 풀지 못해
-  `duration_mismatch` 로 남는다.
-- **AI 보정의 잔여 인젝션 리스크** — 제안은 코드 행 이름·beat 위치 결속·가사
-  문자열 보존·이동 상한(±2 beat) 관문을 지나지만, 관문 안쪽의 왜곡(예:
-  연주법 날조)은 이론상 남는다. 반영·폐기 내역이 전부 리포트에 남는다.
-
-## 개발
-
-```bash
-uv sync
-uv run pytest              # PDF·네트워크 없이 도는 것과 실제 PDF 기반이 섞여 있다
-```
-
-`pdf/`·`gp/`·`*.ir.json` 은 추적하지 않는다. 입력 PDF 가 없는 clone 에서는 실제
-악보 기반 테스트가 skip 된다.
-
-## 라이선스
-
-MIT (코드). 변환 대상 악보의 저작권은 각 권리자에게 있다.
+The code in this repository is available under the [MIT License](LICENSE). Its dependencies have their own terms:
+PyMuPDF is AGPL-3.0 or commercial (dual-licensed), and PyGuitarPro is LGPL-3.0. If you distribute this tool
+bundled with PyMuPDF or offer it as a service, you must follow those terms as well.

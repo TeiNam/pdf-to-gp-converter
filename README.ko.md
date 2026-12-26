@@ -1,0 +1,116 @@
+<div align="center">
+
+# pdf-to-gp-converter
+
+**PDF 기타 타브와 멜로디 악보를 편집할 수 있는 Guitar Pro 파일로**
+
+[![License](https://img.shields.io/badge/License-MIT-green)](LICENSE)
+
+![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
+
+[![Buy Me A Coffee](https://img.shields.io/badge/Buy%20Me%20A%20Coffee-FFDD00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/teinam)
+
+[지원하는 PDF](#지원하는-pdf) · [Quick Start](#quick-start) · [AI 보정](#ai-보정-선택) · [한계](#한계) · [상세 안내](docs/guide.md)
+
+[English](README.md) · **한국어** · [日本語](README.ja.md)
+
+</div>
+
+pdf-to-gp-converter 는 조판된 악보 PDF 에서 음·리듬·코드·한글 가사를 읽어 Guitar Pro `.gp5` 파일로 저장하는
+명령줄 도구다. 악보가 PDF 로만 있을 때 모든 마디를 손으로 옮기는 대신, 변환된 파일을 확인하고 고치면 된다.
+
+## 무엇이 좋은가
+
+- **프렛 숫자만 옮기지 않는다.** 리듬, 코드 다이어그램, 스트로크, 해머온, 슬라이드, 타이, 도돌이표, 카포까지 옮긴다.
+- **노래 선율이 별도 트랙으로 나온다.** 선율을 Vocal 트랙에 담고 한글 가사를 음에 붙인다.
+- **멜로디 악보에도 기타 반주가 생긴다.** 타브가 없으면 코드명으로 핑거스타일과 스트로크 반주를 만든다.
+- **확인할 마디를 알려 준다.** 의심스러운 마디 번호를 보여 주고 종료 코드 1 로 끝난다.
+- **기본은 오프라인이다.** 변환은 내 컴퓨터에서 돌고, `--ai` 를 붙이지 않으면 아무것도 밖으로 보내지 않는다.
+
+## 지원하는 PDF
+
+악보 프로그램에서 내보낸 PDF 여야 한다. 텍스트를 선택할 수 있고 선이 벡터로 그려져 있어야 한다. Finale 악보를
+기준으로 만들었다.
+
+| PDF | 결과 |
+|---|---|
+| 기타 타브: 멜로디 오선과 6줄 타브가 짝을 이룬 악보 | 변환한다. 주된 대상이다 |
+| 멜로디 악보: 한 단에 오선 하나와 코드명, 타브 없음 | 변환한다. 기타 파트는 채보가 아니라 만들어 낸 편곡이다 |
+| SMuFL 폰트나 옛 Finale·Sibelius 폰트(Maestro, Opus, Petrucci, Sonata)를 쓴 악보 | 음악 기호를 알아본다 |
+| 멜로디 오선 없이 타브만 있는 악보 | 거부한다 |
+| 스캔하거나 촬영한 악보(텍스트 레이어 없음) | 거부한다. OCR 은 없다 |
+| 베이스·7현 타브, 피아노·밴드 악보 | 지원하지 않는다 |
+
+MuseScore, Dorico 등 다른 악보 프로그램의 PDF 는 시험하지 않았다.
+
+## Quick Start
+
+Git, [uv](https://docs.astral.sh/uv/), 지원하는 PDF 가 필요하다. 의존성 하나에 Python 3.15 용 빌드가 없어 아직
+3.15 에서는 설치되지 않는다. 그래서 3.14 를 지정한다.
+
+```bash
+git clone https://github.com/TeiNam/pdf-to-gp-converter.git
+cd pdf-to-gp-converter
+uv sync --python 3.14
+uv run convert.py path/to/score.pdf --tempo 90
+```
+
+결과는 PDF 옆 `gp` 폴더에 `score.gp5` 로 저장된다. PDF 가 `pdf` 폴더 안에 있으면 그 폴더와 나란히 `gp` 폴더를
+만든다. 다음은 두 마디짜리 시험 악보를 변환한 출력이다.
+
+```text
+제목   : score
+마디   : 2  (표기법 {'fret': 2})
+beat   : 8   노트: 8
+저장   : /path/to/gp/score.gp5
+```
+
+Guitar Pro 에서 열어 원본 PDF 와 비교한 뒤 쓴다.
+
+## 사용 예
+
+```bash
+uv run convert.py score.pdf --title "My Song" --artist "Me"  # 제목과 아티스트 지정
+uv run convert.py score.pdf --tuning DADGBE --capo 2         # 대체 튜닝과 카포
+uv run convert.py lead-sheet.pdf --style finger              # 반주 주법 지정
+uv run convert.py score.pdf -o out/song.gp5 --open           # 저장 위치를 정하고 Guitar Pro 8 로 열기 (macOS)
+```
+
+악보에 빠르기 표기가 없으면 80 BPM 을 넣고 알려 준다. 실제 빠르기는 `--tempo` 로 지정한다.
+반주 주법, 가사 배치, 종료 코드는 [상세 안내](docs/guide.md)에 있다.
+
+## AI 보정 (선택)
+
+`--ai` 는 변환기가 읽었지만 뜻을 알아내지 못한 표기를 언어 모델로 채운다. 악센트, 뮤트 노트, 몰려 있는 가사가
+그런 예다. 일반 변환에는 필요 없다.
+
+```bash
+cp .env.example .env
+# .env 를 채운 뒤 실행한다
+uv run convert.py score.pdf --ai
+```
+
+- **모델:** `.env.example` 은 Amazon Bedrock 의 Claude Opus 5 로 설정돼 있고 `AWS_BEARER_TOKEN_BEDROCK` 이 필요하다. OpenAI 나 Ollama 같은 로컬 서버를 포함한 OpenAI 호환 서버로 바꿀 수 있다.
+- **보내는 것:** 음, 코드명, 가사, 기호 위치를 텍스트로 보낸다. 페이지 이미지는 보내지 않는다.
+- **바꿀 수 있는 것:** 연주법, 가사 배치, 코드명, 코드 폼이다. 모든 제안은 검증을 거쳐야 반영된다. 악보에서 읽은 프렛과 리듬은 바꾸지 않는다.
+- **비용 확인:** `--ai-limit 1` 은 첫 네 마디만 보낸다. 결과는 실행마다 조금씩 다를 수 있다.
+
+## 한계
+
+- 한글 가사가 있는 악보에서만 가사를 읽는다. 전부 영문인 가사는 건너뛴다.
+- 제목·아티스트·가사에는 한국어 cp949 인코딩에 있는 글자만 쓸 수 있다. `é` 나 `駆` 같은 글자가 있으면 변환이 멈춘다.
+- 4/4 가 아닌 타브 악보는 변환하지만 항상 경고로 끝난다. 이 경로는 실제 악보로 검증하지 않았다.
+- 트릴, 트레몰로, 리타르단도 같은 빠르기 변화, 타브에서 줄바꿈을 건너는 타이는 옮기지 않는다.
+
+[옮기는 표기와 옮기지 않는 표기의 전체 목록](docs/guide.md#무엇이-옮겨지고-무엇이-안-옮겨지는가)을 참고한다.
+
+## 기여
+
+개발 환경과 테스트는 상세 안내의 [개발](docs/guide.md#개발) 절에 있다.
+이슈와 PR 에 저작권이 있는 악보를 첨부하지 않는다.
+
+## 라이선스
+
+이 저장소의 코드는 [MIT 라이선스](LICENSE)로 공개한다. 의존성에는 각자의 조건이 있다. PyMuPDF 는 AGPL-3.0 과 상용
+라이선스 중 하나를 고르는 이중 라이선스이고, PyGuitarPro 는 LGPL-3.0 이다. PyMuPDF 를 함께 묶어 배포하거나
+서비스로 제공하면 그 조건도 따라야 한다.

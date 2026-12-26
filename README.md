@@ -14,6 +14,8 @@
 
 **English** · [한국어](README.ko.md) · [日本語](README.ja.md)
 
+<img src="docs/assets/demo.gif" alt="A guitar tab PDF titled Morning Arpeggio is converted with one command, and the resulting .gp5 file opens in Guitar Pro with the same notes, chords, and title" width="800">
+
 </div>
 
 pdf-to-gp-converter is a command-line tool that reads the notes, rhythm, chords and Korean lyrics in an

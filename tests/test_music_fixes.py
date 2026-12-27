@@ -340,7 +340,7 @@ def test_ai_keeps_only_unresolved_chords_and_preserves_other_warnings(
     assert outcome.realized == 1
     remaining = [w for w in result["warnings"] if w["kind"] == "unknown_chord"]
     assert len(remaining) == 1 and remaining[0]["beat"] == 1
-    assert "Bm7" in remaining[0]["detail"]
+    assert remaining[0]["detail"].startswith("beat 2: Bm7")     # 화면에는 1부터 센다
     assert unrelated in result["warnings"]
 
     def failed(*_):

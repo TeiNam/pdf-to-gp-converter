@@ -19,7 +19,7 @@ import subprocess
 import sys
 import unicodedata
 
-from tab_pdf import accompaniment, ai, build, extract, refine
+from tab_pdf import accompaniment, ai, build, charset, extract, refine
 
 GUITAR_PRO_APP = "Guitar Pro 8"
 # 산출물 기본 폴더 — 입력 pdf/ 와 대칭
@@ -149,7 +149,14 @@ def _report(ir: dict, output: str, mode: str) -> int:
     _report_refinement(ir)
 
     defects = [w for w in ir["warnings"] if w["kind"] in DEFECT_KINDS]
-    informational = [w for w in ir["warnings"] if w["kind"] not in DEFECT_KINDS]
+    substituted = collections.Counter(
+        w["detail"] for w in ir["warnings"] if w["kind"] == charset.SUBSTITUTED)
+    if substituted:
+        print("글자   : " + ", ".join(
+            f"{detail} {count}곳" for detail, count in substituted.items())
+            + "  (GP5 에 없는 글자라 바꿨다)")
+    informational = [w for w in ir["warnings"]
+                     if w["kind"] not in DEFECT_KINDS | {charset.SUBSTITUTED}]
     if informational:
         summary = collections.Counter(w["kind"] for w in informational)
         # 무엇이 반영됐는지 문장으로 박아두면 기능이 늘 때마다 거짓말이 된다.
@@ -160,9 +167,22 @@ def _report(ir: dict, output: str, mode: str) -> int:
         print(f"\n결함성 경고 {len(defects)}건 — 결과를 그대로 믿지 말 것:",
               file=sys.stderr)
         for warning in defects:
-            print(f"  m{warning['measure']} [{warning['kind']}] {warning['detail']}",
+            print(f"  m{warning['measure'] + 1} [{warning['kind']}] {warning['detail']}",
                   file=sys.stderr)
     return len(defects)
+
+
+def _save(ir: dict, args) -> str:
+    """IR(--ir)과 .gp5 를 저장하고 .gp5 경로를 돌려준다."""
+    if args.ir:
+        # 먼저 쓴다 — .gp5 저장이 실패해도 AI 보정 결과가 남는다
+        os.makedirs(os.path.dirname(os.path.abspath(args.ir)), exist_ok=True)
+        with open(args.ir, "w", encoding="utf-8") as handle:
+            json.dump(ir, handle, ensure_ascii=False, indent=2)
+    output = args.output or default_output_path(args.pdf)
+    os.makedirs(os.path.dirname(os.path.abspath(output)), exist_ok=True)
+    build.write_gp5(build.build_song(ir, lyric_mode=args.lyrics), output)
+    return output
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -225,10 +245,10 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     try:
-        ir = extract.extract_ir(args.pdf, tempo=args.tempo,
-                                title=args.title, artist=args.artist,
-                                tuning=tuning, capo=args.capo, style=args.style)
-    except extract.NotATabPdf as exc:
+        ir = charset.fit(extract.extract_ir(
+            args.pdf, tempo=args.tempo, title=args.title, artist=args.artist,
+            tuning=tuning, capo=args.capo, style=args.style))
+    except (extract.NotATabPdf, charset.UnsupportedText) as exc:
         print(f"오류: {exc}", file=sys.stderr)
         return 2
 
@@ -242,16 +262,20 @@ def main(argv: list[str] | None = None) -> int:
             print(f"오류: AI 보정을 시작할 수 없습니다 — {exc}", file=sys.stderr)
             return 2
 
-    output = args.output or default_output_path(args.pdf)
-    os.makedirs(os.path.dirname(os.path.abspath(output)), exist_ok=True)
-    build.write_gp5(build.build_song(ir, lyric_mode=args.lyrics), output)
-    if args.ir:
-        with open(args.ir, "w", encoding="utf-8") as handle:
-            json.dump(ir, handle, ensure_ascii=False, indent=2)
+    try:
+        output = _save(ir, args)
+    except OSError as exc:
+        print(f"오류: 저장하지 못했습니다 — {exc}", file=sys.stderr)
+        return 2
 
     defects = _report(ir, output, args.lyrics)
     if args.open_app:
-        open_in_guitar_pro(output)
+        try:
+            open_in_guitar_pro(output)
+        except (RuntimeError, OSError, subprocess.CalledProcessError) as exc:
+            print(f"저장은 끝났지만 {GUITAR_PRO_APP} 로 열지 못했습니다 — {exc}",
+                  file=sys.stderr)
+            return 1
     return 1 if defects else 0
 
 

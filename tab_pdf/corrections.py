@@ -418,7 +418,7 @@ def _refresh_chord_warnings(ir: dict, measures: dict) -> None:
             if unresolved:
                 warnings.append({
                     "measure": index, "beat": position, "kind": kind,
-                    "detail": f"beat {position}: {name or '코드명 없음'} — {detail}",
+                    "detail": f"beat {position + 1}: {name or '코드명 없음'} — {detail}",
                 })
     ir["warnings"] = warnings
 

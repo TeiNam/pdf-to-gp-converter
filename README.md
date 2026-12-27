@@ -101,7 +101,7 @@ uv run convert.py score.pdf --ai
 ## Limits
 
 - Lyrics are read only when the score has Korean lyrics. All-English lyrics are skipped.
-- Titles, artists and lyrics can use only characters in the Korean cp949 encoding. A character such as `é` or `駆` stops the conversion.
+- Titles, artists and lyrics can use only characters in the Korean cp949 encoding. Accented letters such as `é` are saved as `e` and reported. A character with no plain form, such as `駆`, stops the conversion.
 - Tab scores in a time signature other than 4/4 are converted but always end with a warning, because that path has not been checked against real scores.
 - Trills, tremolo, tempo changes such as ritardando, and ties across line breaks in tab are not carried over.
 

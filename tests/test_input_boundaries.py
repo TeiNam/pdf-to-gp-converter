@@ -1,12 +1,13 @@
 """입력 경계의 재현 사례 — 경로 별칭·손상 PDF·빈 AI 응답·조성 표기."""
 
+import copy
 import types
 import unicodedata
 
 import pytest
 
 import convert
-from tab_pdf import ai, build, extract, header
+from tab_pdf import ai, build, charset, extract, header
 
 
 def test_nfd_alias_of_input_pdf_is_refused_as_output(tmp_path):
@@ -36,6 +37,83 @@ def test_corrupt_pdf_is_reported_not_raised(tmp_path, capsys):
         extract.extract_ir(str(pdf))
     assert convert.main([str(pdf), "-o", str(tmp_path / "out.gp5")]) == 2
     assert "오류" in capsys.readouterr().err
+
+
+def _stub_ir(tmp_path, monkeypatch, *, title="곡", lyric=None):
+    """한 마디 PDF 의 IR 에 글자를 심어 CLI 가 읽게 한다."""
+    pdf = _one_measure_pdf(tmp_path)
+    ir = extract.extract_ir(str(pdf), tempo=80, title=title)
+    ir["measures"][0]["beats"][0]["lyric"] = lyric
+    monkeypatch.setattr(convert.extract, "extract_ir", lambda *_, **__: ir)
+    return pdf
+
+
+@pytest.mark.parametrize("title", ["Café", unicodedata.normalize("NFD", "Café")])
+def test_accents_outside_cp949_are_dropped_and_reported(title, tmp_path, monkeypatch, capsys):
+    import guitarpro as gp
+    pdf, out = _stub_ir(tmp_path, monkeypatch, title=title, lyric="é"), tmp_path / "o.gp5"
+    assert convert.main([str(pdf), "-o", str(out), "--lyrics", "beat"]) == 0
+    song = gp.parse(str(out), encoding=build.GP5_ENCODING)
+    assert song.title == "Cafe"
+    assert song.tracks[0].measures[0].voices[0].beats[0].text == "e"
+    shown = capsys.readouterr().out
+    assert "제목 'é'→'e'" in shown and "가사 'é'→'e'" in shown
+
+
+def test_every_text_field_is_fitted_without_touching_the_source():
+    source = {
+        "title": "한글 ø", "artist": "é", "rhythm": "é", "credits": {"words": "é"},
+        "measures": [{"index": 0, "beats": [{"lyric": None}], "melody": [{"lyric": "é"}]}],
+        "extra_lyric_rows": [{"start": 2, "text": "가 é"}], "warnings": []}
+    before = copy.deepcopy(source)
+    fitted = charset.fit(source)
+    assert source == before
+    assert (fitted["title"], fitted["artist"], fitted["rhythm"]) == ("한글 ø", "e", "e")
+    assert fitted["credits"] == {"words": "e"}
+    assert fitted["measures"][0]["melody"] == [{"lyric": "e"}]
+    assert fitted["extra_lyric_rows"] == [{"start": 2, "text": "가 e"}]
+    assert [w["measure"] for w in fitted["warnings"]] == [0, 0, 0, 0, 2]
+
+
+@pytest.mark.parametrize("text", [{"title": "駆ける"}, {"lyric": "駆"}])
+def test_unfittable_text_stops_before_paying_for_ai(text, tmp_path, monkeypatch, capsys):
+    pdf, out = _stub_ir(tmp_path, monkeypatch, **text), tmp_path / "o.gp5"
+    monkeypatch.setattr(convert.refine, "refine_ir", lambda *_, **__: pytest.fail("AI 호출"))
+    assert convert.main([str(pdf), "-o", str(out), "--ai"]) == 2
+    err = capsys.readouterr().err
+    assert err.startswith("오류: ") and "'駆'" in err
+    assert not out.exists()
+
+
+def test_ir_folder_is_created(tmp_path):
+    pdf, dump = _one_measure_pdf(tmp_path), tmp_path / "new" / "x.json"
+    assert convert.main([str(pdf), "-o", str(tmp_path / "o.gp5"), "--ir", str(dump)]) == 0
+    assert dump.exists()
+
+
+def test_unwritable_output_is_reported_and_keeps_the_ir(tmp_path, capsys):
+    pdf, dump = _one_measure_pdf(tmp_path), tmp_path / "x.json"
+    blocker = tmp_path / "file"
+    blocker.write_text("폴더가 아니다", encoding="utf-8")
+    assert convert.main([str(pdf), "-o", str(blocker / "o.gp5"), "--ir", str(dump)]) == 2
+    assert "오류: 저장하지 못했습니다" in capsys.readouterr().err
+    assert dump.exists()
+
+
+def test_failed_open_says_the_file_was_saved(tmp_path, monkeypatch, capsys):
+    pdf, out = _one_measure_pdf(tmp_path), tmp_path / "o.gp5"
+    monkeypatch.setattr(convert.shutil, "which", lambda _: None)
+    assert convert.main([str(pdf), "-o", str(out), "--open"]) == 1
+    assert "저장은 끝났지만" in capsys.readouterr().err
+    assert out.exists()
+
+
+def test_warning_measure_numbers_start_at_one(capsys):
+    """IR 의 마디 index 는 0부터지만 화면에는 악보처럼 1부터 센다."""
+    ir = {"title": "t", "artist": "", "measures": [],
+          "warnings": [{"measure": 0, "kind": "empty_measure", "detail": "d"}]}
+    assert convert._report(ir, "o.gp5", "row") == 1
+    assert "m1 [empty_measure]" in capsys.readouterr().err
 
 
 def test_empty_choices_fail_only_that_batch(monkeypatch):

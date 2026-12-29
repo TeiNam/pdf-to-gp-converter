@@ -14,6 +14,7 @@ CHORD_BAND = 6.5
 SYMBOL_BAND = 9.0           # 세뇨·코다와 진행 문구를 찾는 오선 밖 거리
 OFF_BEAT_COST = 0.6
 NO_NOTE_COST = 0.5
+CHORD_GRID = 0.25           # 코드가 바뀔 수 있는 가장 잔 박 (16분음표)
 LEAD_REACH = 1.5            # 마디선에 이만큼 붙은 코드는 다음 마디의 것이다
 MAX_VOLTA_MEASURES = 32     # 앞 회차가 이어질 수 있는 마디 수
 # 메트로놈 표기 — 음표 글자(q=4분, h=2분, e=8분), 점, 숫자
@@ -228,8 +229,9 @@ def _chord_onsets(measure, raw, target, sp) -> tuple[dict[float, str], str | Non
         points.append((time, beat["x"]))
         time += durations.quarters_of(beat)
     points.append((target, raw.bounds[1] + sp / 2))
+    # 셋잇단 위에서 코드가 바뀌면 남는 길이를 음표로 적을 수 없다 — 16분 격자에만 둔다
     candidates = {t: x + (0 if _on_grid(t, unit) else OFF_BEAT_COST * sp * 1j)
-                  for t, x in points}
+                  for t, x in points if _on_grid(t, CHORD_GRID)}
     for (t0, x0), (t1, x1) in zip(points, points[1:]):
         step = (int(t0 / unit + EPSILON) + 1) * unit
         while step < t1 - EPSILON:

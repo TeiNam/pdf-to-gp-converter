@@ -24,10 +24,14 @@ _TO_SMUFL = {char: chr(code) for code, chars in _SYMBOLS.items() for char in cha
 _TO_SMUFL.update({str(digit): chr(0xE080 + digit) for digit in range(10)})
 
 
+def is_music(font: str) -> bool:
+    name = font.lower()
+    return _TEXT_VARIANT not in name and any(family in name for family in _FAMILIES)
+
+
 def translate(font: str, char: str) -> str:
     """음악 폰트의 글자면 SMuFL 문자로, 아니면 그대로."""
-    name = font.lower()
-    if _TEXT_VARIANT in name or not any(family in name for family in _FAMILIES):
+    if not is_music(font):
         return char
     if _SYMBOL_PUA[0] <= ord(char) <= _SYMBOL_PUA[1]:
         char = chr(ord(char) - _SYMBOL_PUA[0])

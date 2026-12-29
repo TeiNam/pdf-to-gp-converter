@@ -78,8 +78,10 @@ def test_every_text_field_is_fitted_without_touching_the_source():
 @pytest.mark.parametrize("text", [{"title": "駆ける"}, {"lyric": "駆"}])
 def test_unfittable_text_stops_before_paying_for_ai(text, tmp_path, monkeypatch, capsys):
     pdf, out = _stub_ir(tmp_path, monkeypatch, **text), tmp_path / "o.gp5"
-    monkeypatch.setattr(convert.refine, "refine_ir", lambda *_, **__: pytest.fail("AI 호출"))
-    assert convert.main([str(pdf), "-o", str(out), "--ai"]) == 2
+    monkeypatch.setattr(convert.ai, "load_config", lambda: ai.Config("openai", "stub"))
+    monkeypatch.setattr(convert.pipeline.refine, "refine_ir",
+                        lambda *_, **__: pytest.fail("AI 호출"))
+    assert convert.main([str(pdf), "-o", str(out), "--no-web"]) == 2
     err = capsys.readouterr().err
     assert err.startswith("오류: ") and "'駆'" in err
     assert not out.exists()

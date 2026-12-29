@@ -2,7 +2,7 @@
 
 # pdf-to-gp-converter
 
-**PDF 기타 타브와 멜로디 악보를 편집할 수 있는 Guitar Pro 파일로**
+**PDF 기타 타브, 멜로디 악보, 스캔한 노래집을 편집할 수 있는 Guitar Pro 파일로**
 
 [![License](https://img.shields.io/badge/License-MIT-green)](LICENSE)
 
@@ -10,7 +10,7 @@
 
 [![Buy Me A Coffee](https://img.shields.io/badge/Buy%20Me%20A%20Coffee-FFDD00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/teinam)
 
-[지원하는 PDF](#지원하는-pdf) · [Quick Start](#quick-start) · [AI 보정](#ai-보정-선택) · [한계](#한계) · [상세 안내](docs/guide.md)
+[지원하는 PDF](#지원하는-pdf) · [Quick Start](#quick-start) · [AI](#ai-설정) · [한계](#한계) · [상세 안내](docs/guide.md)
 
 [English](README.md) · **한국어** · [日本語](README.ja.md)
 
@@ -27,12 +27,13 @@ pdf-to-gp-converter 는 조판된 악보 PDF 에서 음·리듬·코드·한글 
 - **노래 선율이 별도 트랙으로 나온다.** 선율을 Vocal 트랙에 담고 한글 가사를 음에 붙인다.
 - **멜로디 악보에도 기타 반주가 생긴다.** 타브가 없으면 코드명으로 핑거스타일과 스트로크 반주를 만든다.
 - **확인할 마디를 알려 준다.** 의심스러운 마디 번호를 보여 주고 종료 코드 1 로 끝난다.
-- **기본은 오프라인이다.** 변환은 내 컴퓨터에서 돌고, `--ai` 를 붙이지 않으면 아무것도 밖으로 보내지 않는다.
+- **노래집을 한 번에 변환한다.** 스캔한 노래집을 곡마다 나눠 각각 `.gp5` 로 만든다.
+- **무엇을 밖으로 보낼지 직접 정한다.** AI 를 설정하기 전에는 아무것도 보내지 않고, 설정한 뒤에도 `--no-ai` 와 `--no-web` 으로 끌 수 있다.
 
 ## 지원하는 PDF
 
-악보 프로그램에서 내보낸 PDF 여야 한다. 텍스트를 선택할 수 있고 선이 벡터로 그려져 있어야 한다. Finale 악보를
-기준으로 만들었다.
+악보 프로그램에서 내보낸 PDF(텍스트를 선택할 수 있고 선이 벡터인 것)가 가장 정확하다. Finale 악보를 기준으로
+만들었다.
 
 | PDF | 결과 |
 |---|---|
@@ -40,7 +41,9 @@ pdf-to-gp-converter 는 조판된 악보 PDF 에서 음·리듬·코드·한글 
 | 멜로디 악보: 한 단에 오선 하나와 코드명, 타브 없음 | 변환한다. 기타 파트는 채보가 아니라 만들어 낸 편곡이다 |
 | SMuFL 폰트나 옛 Finale·Sibelius 폰트(Maestro, Opus, Petrucci, Sonata)를 쓴 악보 | 음악 기호를 알아본다 |
 | 멜로디 오선 없이 타브만 있는 악보 | 거부한다 |
-| 스캔하거나 촬영한 악보(텍스트 레이어 없음) | 거부한다. OCR 은 없다 |
+| 스캔한 멜로디 악보(텍스트 레이어 없음) | [Audiveris](https://github.com/Audiveris/audiveris/releases)와 AI 로 변환한다. 원본과 대조해야 한다 |
+| 스캔한 기타 타브 | 지원하지 않는다 |
+| 여러 곡이 든 PDF | 제목을 기준으로 나눈다. 잘못 나누면 `--pages 3-4,5-6` 으로 지정한다 |
 | 베이스·7현 타브, 피아노·밴드 악보 | 지원하지 않는다 |
 
 MuseScore, Dorico 등 다른 악보 프로그램의 PDF 는 시험하지 않았다.
@@ -75,30 +78,44 @@ Guitar Pro 에서 열어 원본 PDF 와 비교한 뒤 쓴다.
 uv run convert.py score.pdf --title "My Song" --artist "Me"  # 제목과 아티스트 지정
 uv run convert.py score.pdf --tuning DADGBE --capo 2         # 대체 튜닝과 카포
 uv run convert.py lead-sheet.pdf --style finger              # 반주 주법 지정
+uv run convert.py songbook.pdf                               # 곡마다 gp/songbook/ 에 .gp5 저장
+uv run convert.py songbook.pdf --pages 5-6                   # 5~6쪽의 곡만
 uv run convert.py score.pdf -o out/song.gp5 --open           # 저장 위치를 정하고 Guitar Pro 8 로 열기 (macOS)
 ```
 
-악보에 빠르기 표기가 없으면 80 BPM 을 넣고 알려 준다. 실제 빠르기는 `--tempo` 로 지정한다.
+악보에 빠르기 표기가 없으면 제목과 가수 이름으로 웹에서 찾는다. 찾지 못하거나 AI 를 끄면 80 BPM 을 넣고 알려
+준다. 실제 빠르기는 `--tempo` 로 지정한다.
 반주 주법, 가사 배치, 종료 코드는 [상세 안내](docs/guide.md)에 있다.
 
-## AI 보정 (선택)
+## AI 설정
 
-`--ai` 는 변환기가 읽었지만 뜻을 알아내지 못한 표기를 언어 모델로 채운다. 악센트, 뮤트 노트, 몰려 있는 가사가
-그런 예다. 일반 변환에는 필요 없다.
+`.env` 를 채우면 AI 를 기본으로 쓴다. 비워 두면 AI 없이 변환한다고 알리고, 악보 프로그램에서 내보낸 PDF 는 그대로
+변환한다.
 
 ```bash
 cp .env.example .env
-# .env 를 채운 뒤 실행한다
-uv run convert.py score.pdf --ai
+# 프로바이더 하나를 채운 뒤 평소처럼 변환한다
 ```
 
-- **모델:** `.env.example` 은 Amazon Bedrock 의 Claude Opus 5 로 설정돼 있고 `AWS_BEARER_TOKEN_BEDROCK` 이나 `BEDROCK_PROFILES` 에 적은 AWS 프로파일이 필요하다. OpenAI 나 Ollama 같은 로컬 서버를 포함한 OpenAI 호환 서버로 바꿀 수 있다.
-- **보내는 것:** 음, 코드명, 가사, 기호 위치를 텍스트로 보낸다. 페이지 이미지는 보내지 않는다.
-- **바꿀 수 있는 것:** 연주법, 가사 배치, 코드명, 코드 폼이다. 모든 제안은 검증을 거쳐야 반영된다. 악보에서 읽은 프렛과 리듬은 바꾸지 않는다.
-- **비용 확인:** `--ai-limit 1` 은 첫 네 마디만 보낸다. 결과는 실행마다 조금씩 다를 수 있다.
+| 프로바이더 | 필요한 것 | 웹 검색 |
+|---|---|---|
+| Claude API | `ANTHROPIC_API_KEY` | 모델에 내장 |
+| OpenAI | `OPENAI_API_KEY` | 모델에 내장 |
+| Amazon Bedrock | `AWS_BEARER_TOKEN_BEDROCK` 또는 `BEDROCK_PROFILES` 에 적은 AWS 프로파일 | `BRAVE_API_KEY` 권장 |
+| Ollama 같은 OpenAI 호환 서버 | `OPENAI_BASE_URL` | `BRAVE_API_KEY` 권장 |
+
+`BRAVE_API_KEY` 가 없으면 아래 둘은 DuckDuckGo 로 찾는데, 몇 곡 만에 자동 검색이 막힌다.
+
+- **AI 가 하는 일:** 스캔본에서는 제목, 코드, 가사, 진행 기호를 읽고 박자가 안 맞는 마디를 다시 읽는다. 타브에서는 연주법, 가사 배치, 코드 폼을 제안한다. 모든 답은 검증을 거쳐야 반영된다.
+- **보내는 것:** 스캔본은 악보 그림을 보낸다. 그 밖의 PDF 는 음, 코드명, 가사, 기호 위치를 텍스트로만 보낸다. 웹 검색에는 제목, 가수, 파일 이름을 보낸다.
+- **끄는 방법:** `--no-ai` 는 위의 모든 일을, `--no-web` 은 웹 검색만 끈다.
+
+스캔본에는 [Audiveris](https://github.com/Audiveris/audiveris/releases)도 설치해야 한다. 자동으로 찾지 못하면
+실행 파일 경로를 환경변수 `AUDIVERIS` 에 적는다.
 
 ## 한계
 
+- 스캔본은 박자가 맞아도 음이 틀릴 수 있다. 두 성부가 겹친 마디가 특히 그렇다. 원본과 대조한다.
 - 한글 가사가 있는 악보에서만 가사를 읽는다. 전부 영문인 가사는 건너뛴다.
 - 제목·아티스트·가사에는 한국어 cp949 인코딩에 있는 글자만 쓸 수 있다. `é` 같은 악센트 글자는 `e` 로 바꿔 저장하고 알린다. `駆` 처럼 바꿀 글자가 없으면 변환이 멈춘다.
 - 4/4 가 아닌 타브 악보는 변환하지만 항상 경고로 끝난다. 이 경로는 실제 악보로 검증하지 않았다.
@@ -114,5 +131,6 @@ uv run convert.py score.pdf --ai
 ## 라이선스
 
 이 저장소의 코드는 [MIT 라이선스](LICENSE)로 공개한다. 의존성에는 각자의 조건이 있다. PyMuPDF 는 AGPL-3.0 과 상용
-라이선스 중 하나를 고르는 이중 라이선스이고, PyGuitarPro 는 LGPL-3.0 이다. PyMuPDF 를 함께 묶어 배포하거나
+라이선스 중 하나를 고르는 이중 라이선스이고, PyGuitarPro 는 LGPL-3.0 이다. Audiveris(AGPL-3.0)는 포함하지 않고, 사용자가 설치한
+것을 실행만 한다. PyMuPDF 를 함께 묶어 배포하거나
 서비스로 제공하면 그 조건도 따라야 한다.

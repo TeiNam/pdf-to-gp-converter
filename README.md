@@ -2,7 +2,7 @@
 
 # pdf-to-gp-converter
 
-**Turn a PDF guitar tab or lead sheet into an editable Guitar Pro file**
+**Turn a PDF guitar tab, lead sheet or scanned songbook into editable Guitar Pro files**
 
 [![License](https://img.shields.io/badge/License-MIT-green)](LICENSE)
 
@@ -10,7 +10,7 @@
 
 [![Buy Me A Coffee](https://img.shields.io/badge/Buy%20Me%20A%20Coffee-FFDD00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/teinam)
 
-[Supported PDFs](#supported-pdfs) · [Quick Start](#quick-start) · [AI correction](#optional-ai-correction) · [Limits](#limits) · [Guide](docs/guide.md)
+[Supported PDFs](#supported-pdfs) · [Quick Start](#quick-start) · [AI](#ai-setup) · [Limits](#limits) · [Guide](docs/guide.md)
 
 **English** · [한국어](README.ko.md) · [日本語](README.ja.md)
 
@@ -18,8 +18,8 @@
 
 </div>
 
-pdf-to-gp-converter is a command-line tool that reads the notes, rhythm, chords and Korean lyrics in an
-engraved score PDF and writes a Guitar Pro `.gp5` file. It is for guitarists who have a score only as a PDF
+pdf-to-gp-converter is a command-line tool that reads the notes, rhythm, chords and Korean lyrics in a
+score PDF and writes a Guitar Pro `.gp5` file. Scanned scores and PDFs with several songs work too. It is for guitarists who have a score only as a PDF
 and would rather check a converted file than re-enter every bar by hand.
 
 ## Why use it
@@ -28,12 +28,13 @@ and would rather check a converted file than re-enter every bar by hand.
 - **Get the vocal line as its own track.** The sung melody goes to a Vocal track with Korean lyrics attached to the notes.
 - **Get a guitar part from a lead sheet.** With no tab on the page, the tool arranges fingerstyle and strummed accompaniment from the chord names.
 - **Know which bars to check.** Doubtful bars are listed by number, and the command exits with code 1.
-- **Stay offline by default.** Conversion runs on your computer. Nothing is sent anywhere unless you add `--ai`.
+- **Convert a whole songbook at once.** A scanned book is split into songs, and each one gets its own `.gp5` file.
+- **You decide what leaves your computer.** Nothing is sent until you configure an AI provider, and `--no-ai` and `--no-web` turn those steps off.
 
 ## Supported PDFs
 
-The PDF must come from notation software, with selectable text and vector lines. The tool was built around
-Finale scores.
+PDFs from notation software (selectable text and vector lines) give the most reliable result. The tool was
+built around Finale scores.
 
 | PDF | Result |
 |---|---|
@@ -41,7 +42,9 @@ Finale scores.
 | Lead sheet: one melody staff per system with chord names, no tab | Converted. The guitar part is a generated arrangement, not a transcription |
 | Scores using SMuFL fonts, or older Finale and Sibelius fonts (Maestro, Opus, Petrucci, Sonata) | Music symbols are recognized |
 | Tab without a melody staff above it | Rejected |
-| Scanned or photographed score (no text layer) | Rejected. There is no OCR |
+| Scanned lead sheet (no text layer) | Converted with [Audiveris](https://github.com/Audiveris/audiveris/releases) and an AI model. Compare it with the original |
+| Scanned guitar tab | Not supported |
+| Several songs in one PDF | Split by title. Use `--pages 3-4,5-6` if the split is wrong |
 | Bass or seven-string tab, piano or band score | Not supported |
 
 Other notation programs such as MuseScore and Dorico have not been tested.
@@ -76,30 +79,44 @@ Open the file in Guitar Pro and compare it with the PDF before you rely on it.
 uv run convert.py score.pdf --title "My Song" --artist "Me"  # Set the title and artist
 uv run convert.py score.pdf --tuning DADGBE --capo 2         # Alternate tuning and capo
 uv run convert.py lead-sheet.pdf --style finger              # Choose the accompaniment style
+uv run convert.py songbook.pdf                               # One .gp5 per song, in gp/songbook/
+uv run convert.py songbook.pdf --pages 5-6                   # Only the song on pages 5-6
 uv run convert.py score.pdf -o out/song.gp5 --open           # Choose the output file, then open it in Guitar Pro 8 (macOS)
 ```
 
-If the score has no tempo mark, the tool uses 80 BPM and says so. Set the real tempo with `--tempo`.
+If the score has no tempo mark, the tool looks it up on the web by title and artist. If that fails, or AI is off,
+it uses 80 BPM and says so. Set the real tempo with `--tempo`.
 The [guide](docs/guide.md) (in Korean) covers every accompaniment style, lyric placement and exit codes.
 
-## Optional AI correction
+## AI setup
 
-`--ai` asks a language model to fill in markings the converter saw but could not interpret, such as accents,
-muted notes and crowded lyrics. You do not need it for a normal conversion.
+AI is on by default once `.env` is filled in. Without it, PDFs from notation software still convert, and the tool
+says that it is running without AI.
 
 ```bash
 cp .env.example .env
-# Fill in .env, then:
-uv run convert.py score.pdf --ai
+# Fill in one provider, then convert as usual
 ```
 
-- **Models:** `.env.example` is set up for Claude Opus 5 on Amazon Bedrock and needs `AWS_BEARER_TOKEN_BEDROCK`. You can switch to OpenAI or any OpenAI-compatible server, including local ones such as Ollama.
-- **What is sent:** notes, chord names, lyrics and symbol positions as text. No page images are sent.
-- **What it can change:** techniques, lyric placement, chord names and chord shapes. Every suggestion is checked before use. Frets and rhythms read from the page are never changed.
-- **Cost check:** `--ai-limit 1` sends only the first four bars. Results can vary between runs.
+| Provider | Needs | Web search |
+|---|---|---|
+| Claude API | `ANTHROPIC_API_KEY` | Built into the model |
+| OpenAI | `OPENAI_API_KEY` | Built into the model |
+| Amazon Bedrock | `AWS_BEARER_TOKEN_BEDROCK`, or AWS profiles in `BEDROCK_PROFILES` | `BRAVE_API_KEY` recommended |
+| OpenAI-compatible server, such as Ollama | `OPENAI_BASE_URL` | `BRAVE_API_KEY` recommended |
+
+Without `BRAVE_API_KEY`, the last two try DuckDuckGo, which blocks automated searches after a few songs.
+
+- **What AI does:** on scans it reads titles, chords, lyrics and signs, and rereads bars whose rhythm does not add up. On tabs it suggests techniques, lyric placement and chord shapes. Every answer is checked before use.
+- **What is sent:** for scans, pictures of the score. For other PDFs, only text: notes, chord names, lyrics and symbol positions. Web lookups send the title, artist and file name.
+- **Turning it off:** `--no-ai` stops everything above. `--no-web` stops only the web lookup.
+
+Scans also need [Audiveris](https://github.com/Audiveris/audiveris/releases) installed. If it is not found
+automatically, put the path to its executable in the `AUDIVERIS` environment variable.
 
 ## Limits
 
+- Scans can contain wrong notes even when the rhythm adds up, especially where two voices overlap. Check them against the original.
 - Lyrics are read only when the score has Korean lyrics. All-English lyrics are skipped.
 - Titles, artists and lyrics can use only characters in the Korean cp949 encoding. Accented letters such as `é` are saved as `e` and reported. A character with no plain form, such as `駆`, stops the conversion.
 - Tab scores in a time signature other than 4/4 are converted but always end with a warning, because that path has not been checked against real scores.
@@ -115,5 +132,6 @@ Do not attach copyrighted scores to issues or pull requests.
 ## License
 
 The code in this repository is available under the [MIT License](LICENSE). Its dependencies have their own terms:
-PyMuPDF is AGPL-3.0 or commercial (dual-licensed), and PyGuitarPro is LGPL-3.0. If you distribute this tool
+PyMuPDF is AGPL-3.0 or commercial (dual-licensed), and PyGuitarPro is LGPL-3.0. Audiveris (AGPL-3.0) is not
+included; the tool only runs a copy you installed. If you distribute this tool
 bundled with PyMuPDF or offer it as a service, you must follow those terms as well.

@@ -309,17 +309,19 @@ def test_ai_voicing_clears_resolved_warning_and_cli_exits_successfully(
 
     def refine_stub(source, **kwargs):
         return run_refinement(
-            source, config=config,
-            ask=lambda *_: {"corrections": [
+            source, ask=lambda *_: {"corrections": [
                 {"op": "voicing", "name": "Am7", "frets": [0, 1, 0, 2, 0, -1]}]},
             **kwargs)
 
     monkeypatch.setattr(convert.extract, "extract_ir", lambda *_, **__: ir)
-    monkeypatch.setattr(convert.refine, "refine_ir", refine_stub)
+    monkeypatch.setattr(convert.ai, "load_config", lambda: config)
+    monkeypatch.setattr(convert.pipeline.refine, "refine_ir", refine_stub)
     source = tmp_path / "input.pdf"
-    source.touch()
+    with pymupdf.open() as document:
+        document.new_page()
+        document.save(source)
     out = tmp_path / "resolved.gp5"
-    assert convert.main([str(source), "-o", str(out), "--ai"]) == 0
+    assert convert.main([str(source), "-o", str(out), "--no-web"]) == 0
     beat = gp.parse(str(out), encoding=build.GP5_ENCODING).tracks[0].measures[0].voices[0].beats[0]
     assert beat.status == gp.models.BeatStatus.normal
     assert [(n.string, n.value) for n in beat.notes] == [(1, 0), (2, 1), (3, 0), (4, 2), (5, 0)]

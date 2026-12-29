@@ -6,7 +6,8 @@ PDF 의 텍스트와 벡터 도형에서 프렛 숫자·마디선·빔·코드�
 중간표현(IR)을 만들고, 그것을 `.gp5` 로 조립한다.
 
 ```
-extract (결정론적)  →  refine (AI 제안, 선택)  →  corrections (검증)  →  build
+글자가 있는 PDF : extract (결정론적) → 웹 보강 → refine (AI 제안) → corrections (검증) → build
+스캔본          : 곡 나누기 (AI) → Audiveris (음표) → scan_reader (AI 판독·검증) → 웹 보강 → build
 ```
 
 ## 쓰는 법
@@ -14,7 +15,10 @@ extract (결정론적)  →  refine (AI 제안, 선택)  →  corrections (검�
 ```bash
 uv run convert.py pdf/곡이름.pdf                       # gp/곡이름.gp5 로 저장
 uv run convert.py pdf/곡이름.pdf --artist 아티스트 --tempo 90
-uv run convert.py pdf/곡이름.pdf --ai                  # AI 보정까지
+uv run convert.py pdf/노래집.pdf                       # 곡마다 gp/노래집/01 제목.gp5
+uv run convert.py pdf/노래집.pdf --pages 3-4,5-6       # 범위마다 한 곡
+uv run convert.py pdf/곡이름.pdf --no-ai               # AI 와 웹 검색 없이
+uv run convert.py pdf/곡이름.pdf --no-web              # 웹 검색만 끄기
 uv run convert.py pdf/곡이름.pdf --ir gp/곡이름.ir.json # 중간표현 덤프 (디버그)
 uv run convert.py pdf/곡이름.pdf --open                # 저장 후 Guitar Pro 8 로 열기
 uv run convert.py pdf/곡이름.pdf --lyrics beat          # 가사를 beat 텍스트로 (아래 참고)
@@ -22,11 +26,20 @@ uv run convert.py pdf/곡이름.pdf --tuning DADGBE --capo 2  # 대체 튜닝·�
 ```
 
 머리글에 `Capo N` 표기가 있으면 자동으로 읽는다 — `--capo`(0~12) 가 그것을 이긴다.
-제목은 파일명이고 `--title` 로 바꾼다. 악보에 빠르기 표기가 없으면 80 BPM 을 넣고
-`tempo_guessed` 로 알린다. 전체 옵션은 `uv run convert.py --help` 에 있다.
+제목은 파일명이고 `--title` 로 바꾼다. 악보에 빠르기 표기가 없으면 웹에서 찾고,
+찾지 못하면 80 BPM 을 넣고 `tempo_guessed` 로 알린다. 전체 옵션은 `uv run convert.py --help` 에 있다.
 
 산출 경로는 `-o` 로 정한다. 생략하면 입력이 `pdf/` 안에 있을 때는 형제 폴더 `gp/` 에,
 그 밖에는 PDF 옆에 만든 `gp/` 에 저장한다.
+
+### 여러 곡이 든 PDF
+
+곡마다 `gp/<PDF 이름>/NN 제목.gp5` 를 만들고, 나눈 악보를 PDF 옆 `<PDF 이름>/` 폴더에 저장한다.
+원본과 대조할 마디와 웹에서 가져온 값은 `확인할 점.txt` 에 모은다. 한 곡이 실패해도 나머지는
+계속하고, 실패하거나 결함성 경고가 있는 곡이 하나라도 있으면 1 로 끝난다. 세 곡씩 겹쳐 처리한다.
+
+글자가 있는 PDF 는 쪽 위의 큰 제목에서, 스캔본은 AI 가 읽은 머리글에서 곡을 나눈다. AI 를 끄면
+스캔본은 나누지 못하므로 `--pages` 로 범위를 적는다.
 
 ### 종료 코드
 
@@ -82,23 +95,47 @@ Finder 나 `--open` 으로 다시 연다.
 
 ## AI 보정
 
-`--ai` 는 `.env` 설정을 읽는다. `.env.example` 을 복사해서 채운다.
+AI 는 `.env` 를 채우면 기본으로 쓴다. `.env.example` 을 복사해서 채운다.
 
 ```bash
 cp .env.example .env
 ```
 
-설정은 OpenAI 형식 하나로 통일했다. `OPENAI_BASE_URL` 만 바꿔서 ollama·MLX·vLLM·
-LM Studio·OpenRouter·OpenAI 를 쓰고, Bedrock 은 베어러 토큰으로 Converse API 를
-직접 부른다 (Bedrock 의 OpenAI 호환 엔드포인트는 Anthropic 모델을 받지 않는다).
+Claude API(`ANTHROPIC_API_KEY`), OpenAI(`OPENAI_API_KEY`), Bedrock 중 하나를 쓴다. 어느 쪽이든 같은
+질문을 보내고 같은 검증을 한다. `OPENAI_BASE_URL` 을 바꾸면 ollama·MLX·vLLM·LM Studio·OpenRouter
+도 된다. 스캔본을 읽으려면 그림을 볼 수 있는 모델이어야 한다. Bedrock 은 Converse API 를 직접
+부른다 (Bedrock 의 OpenAI 호환 엔드포인트는 Anthropic 모델을 받지 않는다).
 
-**AI 에게 이미지를 주지 않는다.** PDF 텍스트 레이어에 심볼의 정체(유니코드
+Bedrock 인증은 `AWS_BEARER_TOKEN_BEDROCK` 이 먼저다. 없으면 `BEDROCK_PROFILES` 에 적은
+AWS 프로파일을 순서대로 시도한다 (예: Roles Anywhere 다음 SSO). SSO 가 만료됐으면
+`aws sso login --profile <이름>` 으로 다시 로그인한다.
+
+### 스캔본을 읽는 방법
+
+음표는 Audiveris 가, 글자는 AI 가 맡는다. 음표마다 번호를 그린 한 단의 그림을 보내고, 코드·가사·
+진행 기호·도돌이표가 어느 번호의 것인지 답하게 한다. 박자 합이 안 맞거나 박자표가 바뀌는 마디는
+그림을 따로 보내 다시 읽히며, 음가의 합이 박자표와 정확히 같은 답만 받는다. 끝내 못 맞춘 마디는
+쉼표로 채우고 `melody_mismatch` 로 알린다. 다시 읽은 마디는 `scan_reread` 로 남는다.
+
+실측(김광석 노래집 96쪽, 2026-12-29) — 52곡을 모두 바르게 나눴고, 인식이 어려운 10곡 519마디 중
+514마디의 선율이 사람이 확정한 것과 같았다.
+
+### 웹에서 보강하는 것
+
+악보에 없는 빠르기·가수·작사·작곡만 채우고, 적혀 있는 값은 바꾸지 않는다. BPM 사이트는 같은 곡을
+두 배로 적는 일이 많아, 악보를 끝까지 펼친 길이와 음원 길이를 견줘 배속을 고른다. 채운 값과 출처는
+`web_filled` 로 남는다. Claude API 와 OpenAI 는 모델에 내장된 검색을, 나머지는 `BRAVE_API_KEY` 의
+Brave Search 나 DuckDuckGo 를 쓴다. 검색 결과가 없으면 모델의 기억으로 채우지 않는다.
+
+### 글자가 있는 PDF
+
+**이 경로에서는 AI 에게 이미지를 주지 않는다.** PDF 텍스트 레이어에 심볼의 정체(유니코드
 코드포인트)와 정확한 좌표가 이미 다 있어서, 페이지를 렌더해 읽히면 오히려 정보를
 잃는다. 덕분에 이미지를 못 보는 로컬 소형 모델도 그대로 쓸 수 있다.
 
 모델에는 마디별 음·리듬·코드명·가사와 뜻을 모르는 글리프, 추출 경고를 JSON 텍스트로
 보낸다. 네 마디씩 나눠 보내며 `--ai-limit N` 은 앞 N개 묶음만 보낸다. 타브 없는 멜로디
-악보에는 보정할 기타 표기가 없어 `--ai` 를 건너뛴다.
+악보에는 보정할 기타 표기가 없어 이 단계를 건너뛴다.
 
 AI 보정으로 음과 보이싱이 채워진 코드의 경고는 최종 결과에서 제거한다.
 미해결 코드 경고와 실패한 AI 배치 기록은 남는다.
@@ -159,8 +196,10 @@ PDF 배율이 달라도(확대·축소 내보내기) staff 선 간격으로 좌�
 - **GP5 문자 인코딩은 cp949** — 제목·아티스트·가사에서 cp949 에 없는 `é` 는 `e` 로 바꾸고 화면에
   알린다. `駆` 처럼 바꿀 글자가 없으면 그 글자를 알리고 저장하지 않는다. 제목·아티스트는
   `--title`·`--artist` 로 바꿔 적는다.
+- **스캔본** — 멜로디 악보(한 단에 오선 하나)만 읽는다. 박자가 맞는 마디의 음높이 오류는 경고 없이
+  남을 수 있다. 사선만 적은 전주에서는 Audiveris 가 마디선을 놓쳐 마디가 하나 모자랄 수 있다.
 - **재현성 없음** — Claude 5 계열이 `temperature` 를 거부해 온도를 고정할 수 없다.
-  `--ai` 를 쓰면 같은 입력에도 실행마다 보정 결과가 조금씩 다르다.
+  AI 를 쓰면 같은 입력에도 실행마다 보정 결과가 조금씩 다르다.
 - **선율의 음가가 안 맞는 마디** — 음가 합이 박자표와 다르면 셋잇단과 두 성부를 시도하고,
   그래도 안 맞으면 x 간격으로 추정해 `melody_mismatch` 로 알린다. 실제 악보 8곡 551마디 중
   3마디다. 2절용 작은 음표가 본 음표와 겹친 마디는 본 음표만 옮긴다.

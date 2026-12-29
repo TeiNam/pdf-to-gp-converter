@@ -12,6 +12,6 @@ _AI_VARIABLES = ("AI_BACKEND", "AI_MODEL", "OPENAI_MODEL", "OPENAI_API_KEY", "OP
 def offline(monkeypatch):
     for name in _AI_VARIABLES:
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.setattr(ai, "_load_dotenv", lambda: None)
+    monkeypatch.setattr(ai, "load_dotenv", lambda: None)
     monkeypatch.setattr(websearch, "search", lambda _: None)
     ai._UNSUPPORTED.clear()

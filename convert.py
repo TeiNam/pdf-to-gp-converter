@@ -332,6 +332,7 @@ def _notes_of(ir: dict) -> list[str]:
 
 def _load_ai(args) -> ai.Config | None:
     """AI 는 기본으로 쓴다. 설정이 없으면 알리고 없이 간다."""
+    ai.load_dotenv()                    # AUDIVERIS 는 AI 를 꺼도 여기서 읽는다
     if not args.ai:
         return None
     try:

@@ -10,7 +10,7 @@
 
 [![Buy Me A Coffee](https://img.shields.io/badge/Buy%20Me%20A%20Coffee-FFDD00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/teinam)
 
-[対応するPDF](#対応するpdf) · [Quick Start](#quick-start) · [AI](#aiの設定) · [制限](#制限) · [詳細ガイド](docs/guide.md)
+[対応するPDF](#対応するpdf) · [Quick Start](#quick-start) · [AI](#aiの設定) · [Audiveris](#audiverisのインストール) · [制限](#制限) · [詳細ガイド](docs/guide.md)
 
 [English](README.md) · [한국어](README.ko.md) · **日本語**
 
@@ -51,8 +51,13 @@ MuseScoreやDoricoなど、ほかの楽譜作成ソフトのPDFは試してい�
 
 ## Quick Start
 
-Git、[uv](https://docs.astral.sh/uv/)、対応するPDFが必要です。依存パッケージの1つにPython 3.15用のビルドがなく、
-3.15ではまだインストールできないため、3.14を指定しています。
+| 必要なもの | 使う場面 |
+|---|---|
+| Git、[uv](https://docs.astral.sh/uv/) | 常に必要 |
+| [Audiveris](https://github.com/Audiveris/audiveris/releases)（5.11.0で確認済み） | **スキャンした楽譜だけ。** 音符を読むプログラムで、`uv sync`ではインストールされません |
+| `.env`のAIプロバイダー（[AIの設定](#aiの設定)） | スキャンした楽譜の曲名、コード、歌詞を読むために必要です。それ以外のPDFでは任意です |
+
+依存パッケージの1つにPython 3.15用のビルドがなく、3.15ではまだインストールできないため、3.14を指定しています。
 
 ```bash
 git clone https://github.com/TeiNam/pdf-to-gp-converter.git
@@ -111,8 +116,19 @@ cp .env.example .env
 - **送信する内容:** スキャンした楽譜は画像を送ります。それ以外のPDFは音符、コード名、歌詞、記号の位置をテキストだけで送ります。ウェブ検索には曲名、歌手名、ファイル名を送ります。
 - **止める方法:** `--no-ai`は上のすべてを、`--no-web`はウェブ検索だけを止めます。
 
-スキャンした楽譜には[Audiveris](https://github.com/Audiveris/audiveris/releases)のインストールも必要です。
-自動で見つからない場合は、実行ファイルのパスを環境変数`AUDIVERIS`に設定してください。
+## Audiverisのインストール
+
+スキャンした楽譜の変換には、無料の楽譜認識プログラム[Audiveris](https://github.com/Audiveris/audiveris/releases)が
+必須です。Javaは同梱されています。
+
+1. [リリースページ](https://github.com/Audiveris/audiveris/releases)から、OSに合うインストーラーをダウンロードします。
+   macOSは`.dmg`（Appleシリコンは`arm64`）、Windowsは`.msi`、Ubuntuは`.deb`です。
+2. インストールします。macOSではAudiverisをアプリケーションフォルダーに移します。
+3. スキャンした楽譜を変換します。Audiverisが見つからないと表示されたら、実行ファイルのパスを`.env`に書きます。
+
+```bash
+AUDIVERIS=/Applications/Audiveris.app/Contents/MacOS/Audiveris
+```
 
 ## 制限
 

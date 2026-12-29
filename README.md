@@ -93,7 +93,7 @@ cp .env.example .env
 uv run convert.py score.pdf --ai
 ```
 
-- **Models:** `.env.example` is set up for Claude Opus 5 on Amazon Bedrock and needs `AWS_BEARER_TOKEN_BEDROCK`. You can switch to OpenAI or any OpenAI-compatible server, including local ones such as Ollama.
+- **Models:** `.env.example` is set up for Claude Opus 5 on Amazon Bedrock and needs `AWS_BEARER_TOKEN_BEDROCK` or AWS profiles listed in `BEDROCK_PROFILES`. You can switch to OpenAI or any OpenAI-compatible server, including local ones such as Ollama.
 - **What is sent:** notes, chord names, lyrics and symbol positions as text. No page images are sent.
 - **What it can change:** techniques, lyric placement, chord names and chord shapes. Every suggestion is checked before use. Frets and rhythms read from the page are never changed.
 - **Cost check:** `--ai-limit 1` sends only the first four bars. Results can vary between runs.

@@ -6,7 +6,7 @@ vLLM·LM Studio·OpenRouter·OpenAI 를 전부 쓴다.
 Bedrock 은 별도 경로다. Bedrock 의 OpenAI 호환 엔드포인트
 (`/openai/v1/chat/completions`) 는 Anthropic 모델을 받지 않는다 — 실측에서
 `global.anthropic.claude-sonnet-5` 로 404 `model_not_found` 가 났다. 그래서
-베어러 토큰으로 Converse API 를 직접 부른다.
+Converse API 를 직접 부른다. 인증은 베어러 토큰, 없으면 AWS 프로파일이다.
 
 프롬프트·악보 해석은 전혀 모른다. 여기서 하는 일은 문자열을 보내고 JSON 을
 받아 파싱하는 것뿐이다.
@@ -14,6 +14,7 @@ Bedrock 은 별도 경로다. Bedrock 의 OpenAI 호환 엔드포인트
 
 import functools
 import json
+import logging
 import os
 import pathlib
 import re
@@ -50,6 +51,9 @@ _JSON_OBJECT = re.compile(r"\{.*\}", re.S)
 _THINKING_DISABLED = {"thinking": {"type": "disabled"}}
 
 
+logger = logging.getLogger(__name__)
+
+
 class AiUnavailable(RuntimeError):
     """AI 백엔드를 쓸 수 없다 — 설정 누락, 의존성 누락, 응답 파싱 실패."""
 
@@ -61,6 +65,8 @@ class Config:
     base_url: str | None = None
     api_key: str | None = None
     region: str | None = None
+    # 베어러 토큰이 없을 때 쓸 AWS 프로파일. 계정 번호가 섞일 수 있어 label 에 넣지 않는다
+    profile: str | None = None
     temperature: float = DEFAULT_TEMPERATURE
     max_tokens: int = DEFAULT_MAX_TOKENS
 
@@ -108,7 +114,7 @@ def _load_dotenv() -> None:
 def _detect_backend(env) -> str | None:
     if env.get("OPENAI_API_KEY") or env.get("OPENAI_BASE_URL"):
         return BACKEND_OPENAI
-    if env.get("AWS_BEARER_TOKEN_BEDROCK"):
+    if env.get("AWS_BEARER_TOKEN_BEDROCK") or env.get("BEDROCK_PROFILES"):
         return BACKEND_BEDROCK
     return None
 
@@ -123,7 +129,7 @@ def load_config(env: dict | None = None) -> Config:
     if backend is None:
         raise AiUnavailable(
             "AI 설정이 없습니다. .env.example 을 .env 로 복사해 채우세요 "
-            "(OPENAI_API_KEY 또는 AWS_BEARER_TOKEN_BEDROCK)")
+            "(OPENAI_API_KEY, AWS_BEARER_TOKEN_BEDROCK 또는 BEDROCK_PROFILES)")
     if backend not in BACKENDS:
         raise AiUnavailable(
             f"AI_BACKEND={backend!r} 를 모릅니다. {' | '.join(BACKENDS)} 중 하나여야 합니다")
@@ -142,14 +148,50 @@ def load_config(env: dict | None = None) -> Config:
         region = (env.get("AWS_REGION") or env.get("AWS_DEFAULT_REGION") or "").strip()
         if not region:
             raise AiUnavailable("bedrock 백엔드에는 AWS_REGION 이 필요합니다")
+        profile = None
         if not env.get("AWS_BEARER_TOKEN_BEDROCK"):
-            raise AiUnavailable("bedrock 백엔드에는 AWS_BEARER_TOKEN_BEDROCK 이 필요합니다")
-        return Config(region=region, **common)
+            profile = _usable_profile(env.get("BEDROCK_PROFILES") or "")
+        return Config(region=region, profile=profile, **common)
 
     # ollama·MLX 는 키를 검사하지 않지만 OpenAI SDK 는 빈 키를 거부한다
     return Config(base_url=(env.get("OPENAI_BASE_URL") or "").strip() or None,
                   api_key=(env.get("OPENAI_API_KEY") or "").strip() or "not-needed",
                   **common)
+
+
+def _usable_profile(names: str) -> str:
+    """쉼표로 나열한 AWS 프로파일 중 자격증명을 주는 첫 번째.
+
+    `~/.aws/config` 를 뒤져 고르지 않는다 — 다른 앱 전용 역할을 집을 수 있다.
+    """
+    profiles = [name.strip() for name in names.split(",") if name.strip()]
+    if not profiles:
+        raise AiUnavailable("bedrock 백엔드에는 AWS_BEARER_TOKEN_BEDROCK 또는 "
+                            "BEDROCK_PROFILES 가 필요합니다")
+    try:
+        import boto3
+        import botocore.exceptions
+    except ImportError as exc:
+        raise AiUnavailable("boto3 가 없습니다 — uv add boto3") from exc
+
+    failures = []
+    for profile in profiles:
+        try:
+            credentials = boto3.Session(profile_name=profile).get_credentials()
+            if credentials is None:
+                raise AiUnavailable("자격증명 설정이 없다")
+            credentials.get_frozen_credentials()    # SSO 는 여기서야 만료가 드러난다
+        except (AiUnavailable, botocore.exceptions.BotoCoreError,
+                botocore.exceptions.ClientError, OSError) as exc:
+            failures.append(f"{profile}: {exc}")
+            continue
+        if failures:
+            logger.warning("AWS 프로파일 %s 로 인증합니다 (앞의 실패 — %s)",
+                           profile, "; ".join(failures))
+        return profile
+    raise AiUnavailable(
+        "쓸 수 있는 AWS 프로파일이 없습니다 — " + "; ".join(failures)
+        + ". SSO 프로파일이면 aws sso login --profile <이름> 으로 로그인하세요")
 
 
 def _float_env(env, name: str, default: float) -> float:
@@ -182,11 +224,11 @@ def _openai_client(base_url: str | None, api_key: str):
 
 
 @functools.lru_cache(maxsize=4)
-def _bedrock_client(region: str):
+def _bedrock_client(region: str, profile: str | None):
     import boto3
     import botocore.config
 
-    return boto3.client(
+    return boto3.Session(profile_name=profile).client(
         "bedrock-runtime", region_name=region,
         config=botocore.config.Config(
             connect_timeout=CONNECT_TIMEOUT, read_timeout=READ_TIMEOUT,
@@ -264,7 +306,7 @@ def _complete_bedrock(config: Config, system: str, user: str) -> str:
         raise AiUnavailable("boto3 가 없습니다 — uv add boto3") from exc
 
     try:
-        client = _bedrock_client(config.region)
+        client = _bedrock_client(config.region, config.profile)
     except Exception as exc:                    # 자격증명·리전 설정 문제
         raise AiUnavailable(f"bedrock 클라이언트를 만들 수 없습니다: {exc}") from exc
 

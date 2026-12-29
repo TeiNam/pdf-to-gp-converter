@@ -3,6 +3,7 @@
 실제 모델 호출은 `ask` 를 주입해 대체한다. 네트워크도 PDF 도 쓰지 않는다.
 """
 import copy
+import types
 
 import guitarpro as gp
 import pytest
@@ -151,10 +152,58 @@ def test_load_config_detects_openai_compatible():
     ({"AI_BACKEND": "bedrock", "OPENAI_MODEL": "m"}, "AWS_REGION"),
     ({"AI_BACKEND": "openai", "OPENAI_MODEL": "m", "AI_TEMPERATURE": "뜨겁게"},
      "숫자가 아닙니다"),
+    ({"AI_BACKEND": "bedrock", "OPENAI_MODEL": "m", "AWS_REGION": "r"}, "BEDROCK_PROFILES"),
 ])
 def test_load_config_refuses_broken_settings(env, hint):
     with pytest.raises(ai.AiUnavailable, match=hint):
         ai.load_config(env)
+
+
+def _bedrock_env(**extra):
+    return {"OPENAI_MODEL": "m", "AWS_REGION": "r", "BEDROCK_PROFILES": "ra, sso", **extra}
+
+
+def _stub_profiles(monkeypatch, working):
+    """`working` 만 자격증명을 준다. 시도한 순서를 돌려준다."""
+    import boto3
+    import botocore.exceptions
+    tried = []
+
+    def session(profile_name):
+        tried.append(profile_name)
+
+        def frozen():
+            if profile_name not in working:
+                raise botocore.exceptions.CredentialRetrievalError(
+                    provider="stub", error_msg="만료")
+        credentials = types.SimpleNamespace(get_frozen_credentials=frozen)
+        return types.SimpleNamespace(get_credentials=lambda: credentials)
+
+    monkeypatch.setattr(boto3, "Session", session)
+    return tried
+
+
+@pytest.mark.parametrize("working, chosen, tried", [
+    ({"ra", "sso"}, "ra", ["ra"]),
+    ({"sso"}, "sso", ["ra", "sso"]),
+])
+def test_bedrock_profiles_are_tried_in_order(working, chosen, tried, monkeypatch):
+    seen = _stub_profiles(monkeypatch, working)
+    config = ai.load_config(_bedrock_env())
+    assert (config.backend, config.profile, seen) == (ai.BACKEND_BEDROCK, chosen, tried)
+    assert chosen not in config.label.split(":")[-1], "프로파일 이름은 IR 에 남기지 않는다"
+
+
+def test_bedrock_reports_every_failed_profile(monkeypatch):
+    _stub_profiles(monkeypatch, set())
+    with pytest.raises(ai.AiUnavailable, match="ra: .*sso: .*aws sso login"):
+        ai.load_config(_bedrock_env())
+
+
+def test_bearer_token_wins_over_profiles(monkeypatch):
+    seen = _stub_profiles(monkeypatch, {"ra"})
+    assert ai.load_config(_bedrock_env(AWS_BEARER_TOKEN_BEDROCK="tok")).profile is None
+    assert not seen
 
 
 @pytest.mark.parametrize("text", [

@@ -92,7 +92,7 @@ cp .env.example .env
 uv run convert.py score.pdf --ai
 ```
 
-- **모델:** `.env.example` 은 Amazon Bedrock 의 Claude Opus 5 로 설정돼 있고 `AWS_BEARER_TOKEN_BEDROCK` 이 필요하다. OpenAI 나 Ollama 같은 로컬 서버를 포함한 OpenAI 호환 서버로 바꿀 수 있다.
+- **모델:** `.env.example` 은 Amazon Bedrock 의 Claude Opus 5 로 설정돼 있고 `AWS_BEARER_TOKEN_BEDROCK` 이나 `BEDROCK_PROFILES` 에 적은 AWS 프로파일이 필요하다. OpenAI 나 Ollama 같은 로컬 서버를 포함한 OpenAI 호환 서버로 바꿀 수 있다.
 - **보내는 것:** 음, 코드명, 가사, 기호 위치를 텍스트로 보낸다. 페이지 이미지는 보내지 않는다.
 - **바꿀 수 있는 것:** 연주법, 가사 배치, 코드명, 코드 폼이다. 모든 제안은 검증을 거쳐야 반영된다. 악보에서 읽은 프렛과 리듬은 바꾸지 않는다.
 - **비용 확인:** `--ai-limit 1` 은 첫 네 마디만 보낸다. 결과는 실행마다 조금씩 다를 수 있다.

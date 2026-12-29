@@ -89,8 +89,12 @@ cp .env.example .env
 ```
 
 설정은 OpenAI 형식 하나로 통일했다. `OPENAI_BASE_URL` 만 바꿔서 ollama·MLX·vLLM·
-LM Studio·OpenRouter·OpenAI 를 쓰고, Bedrock 은 베어러 토큰으로 Converse API 를
-직접 부른다 (Bedrock 의 OpenAI 호환 엔드포인트는 Anthropic 모델을 받지 않는다).
+LM Studio·OpenRouter·OpenAI 를 쓰고, Bedrock 은 Converse API 를 직접
+부른다 (Bedrock 의 OpenAI 호환 엔드포인트는 Anthropic 모델을 받지 않는다).
+
+Bedrock 인증은 `AWS_BEARER_TOKEN_BEDROCK` 이 먼저다. 없으면 `BEDROCK_PROFILES` 에 적은
+AWS 프로파일을 순서대로 시도한다 (예: Roles Anywhere 다음 SSO). SSO 가 만료됐으면
+`aws sso login --profile <이름>` 으로 다시 로그인한다.
 
 **AI 에게 이미지를 주지 않는다.** PDF 텍스트 레이어에 심볼의 정체(유니코드
 코드포인트)와 정확한 좌표가 이미 다 있어서, 페이지를 렌더해 읽히면 오히려 정보를

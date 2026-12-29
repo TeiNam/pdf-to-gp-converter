@@ -286,3 +286,10 @@ def test_scan_without_audiveris_says_how_to_get_it(tmp_path, monkeypatch, capsys
     assert convert.main([str(_scan_pdf(tmp_path / "s.pdf"))]) == 2
     err = capsys.readouterr().err
     assert "AUDIVERIS" in err and "쓰지 않고 변환합니다" in err
+
+
+def test_audiveris_path_in_dotenv_works_without_ai(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(ai, "load_dotenv",
+                        lambda: monkeypatch.setenv("AUDIVERIS", "/env/에/적은/경로"))
+    assert convert.main([str(_scan_pdf(tmp_path / "s.pdf")), "--no-ai"]) == 2
+    assert "/env/에/적은/경로" in capsys.readouterr().err

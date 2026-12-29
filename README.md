@@ -10,7 +10,7 @@
 
 [![Buy Me A Coffee](https://img.shields.io/badge/Buy%20Me%20A%20Coffee-FFDD00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/teinam)
 
-[Supported PDFs](#supported-pdfs) · [Quick Start](#quick-start) · [AI](#ai-setup) · [Limits](#limits) · [Guide](docs/guide.md)
+[Supported PDFs](#supported-pdfs) · [Quick Start](#quick-start) · [AI](#ai-setup) · [Audiveris](#installing-audiveris) · [Limits](#limits) · [Guide](docs/guide.md)
 
 **English** · [한국어](README.ko.md) · [日本語](README.ja.md)
 
@@ -51,8 +51,13 @@ Other notation programs such as MuseScore and Dorico have not been tested.
 
 ## Quick Start
 
-You need Git, [uv](https://docs.astral.sh/uv/) and a supported PDF. Python 3.15 does not work yet because a
-dependency has no build for it, so the commands pin 3.14.
+| Requirement | When you need it |
+|---|---|
+| Git and [uv](https://docs.astral.sh/uv/) | Always |
+| [Audiveris](https://github.com/Audiveris/audiveris/releases) (tested with 5.11.0) | **Scanned scores only.** It reads the notes and is not installed by `uv sync` |
+| An AI provider in `.env` ([AI setup](#ai-setup)) | Scanned scores need it for titles, chords and lyrics. Optional for other PDFs |
+
+Python 3.15 does not work yet because a dependency has no build for it, so the commands pin 3.14.
 
 ```bash
 git clone https://github.com/TeiNam/pdf-to-gp-converter.git
@@ -111,8 +116,19 @@ Without `BRAVE_API_KEY`, the last two try DuckDuckGo, which blocks automated sea
 - **What is sent:** for scans, pictures of the score. For other PDFs, only text: notes, chord names, lyrics and symbol positions. Web lookups send the title, artist and file name.
 - **Turning it off:** `--no-ai` stops everything above. `--no-web` stops only the web lookup.
 
-Scans also need [Audiveris](https://github.com/Audiveris/audiveris/releases) installed. If it is not found
-automatically, put the path to its executable in the `AUDIVERIS` environment variable.
+## Installing Audiveris
+
+Scanned scores cannot be converted without [Audiveris](https://github.com/Audiveris/audiveris/releases), a free
+music recognition program. Java is bundled with it.
+
+1. Download the installer for your system from the [releases page](https://github.com/Audiveris/audiveris/releases):
+   `.dmg` for macOS (`arm64` for Apple silicon), `.msi` for Windows, `.deb` for Ubuntu.
+2. Install it. On macOS, drag Audiveris to the Applications folder.
+3. Convert a scan. If the tool says it cannot find Audiveris, add the path to its executable to `.env`:
+
+```bash
+AUDIVERIS=/Applications/Audiveris.app/Contents/MacOS/Audiveris
+```
 
 ## Limits
 

@@ -10,7 +10,7 @@
 
 [![Buy Me A Coffee](https://img.shields.io/badge/Buy%20Me%20A%20Coffee-FFDD00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/teinam)
 
-[지원하는 PDF](#지원하는-pdf) · [Quick Start](#quick-start) · [AI](#ai-설정) · [한계](#한계) · [상세 안내](docs/guide.md)
+[지원하는 PDF](#지원하는-pdf) · [Quick Start](#quick-start) · [AI](#ai-설정) · [Audiveris](#audiveris-설치) · [한계](#한계) · [상세 안내](docs/guide.md)
 
 [English](README.md) · **한국어** · [日本語](README.ja.md)
 
@@ -50,8 +50,13 @@ MuseScore, Dorico 등 다른 악보 프로그램의 PDF 는 시험하지 않았�
 
 ## Quick Start
 
-Git, [uv](https://docs.astral.sh/uv/), 지원하는 PDF 가 필요하다. 의존성 하나에 Python 3.15 용 빌드가 없어 아직
-3.15 에서는 설치되지 않는다. 그래서 3.14 를 지정한다.
+| 필요한 것 | 언제 |
+|---|---|
+| Git, [uv](https://docs.astral.sh/uv/) | 항상 |
+| [Audiveris](https://github.com/Audiveris/audiveris/releases) (5.11.0 으로 확인했다) | **스캔 악보에만.** 음표를 읽는 프로그램이고 `uv sync` 로는 설치되지 않는다 |
+| `.env` 의 AI 프로바이더 ([AI 설정](#ai-설정)) | 스캔 악보의 제목·코드·가사를 읽을 때 필요하다. 그 밖의 PDF 에서는 선택이다 |
+
+의존성 하나에 Python 3.15 용 빌드가 없어 아직 3.15 에서는 설치되지 않는다. 그래서 3.14 를 지정한다.
 
 ```bash
 git clone https://github.com/TeiNam/pdf-to-gp-converter.git
@@ -110,8 +115,19 @@ cp .env.example .env
 - **보내는 것:** 스캔본은 악보 그림을 보낸다. 그 밖의 PDF 는 음, 코드명, 가사, 기호 위치를 텍스트로만 보낸다. 웹 검색에는 제목, 가수, 파일 이름을 보낸다.
 - **끄는 방법:** `--no-ai` 는 위의 모든 일을, `--no-web` 은 웹 검색만 끈다.
 
-스캔본에는 [Audiveris](https://github.com/Audiveris/audiveris/releases)도 설치해야 한다. 자동으로 찾지 못하면
-실행 파일 경로를 환경변수 `AUDIVERIS` 에 적는다.
+## Audiveris 설치
+
+스캔 악보를 변환하려면 무료 악보 인식 프로그램 [Audiveris](https://github.com/Audiveris/audiveris/releases)가 꼭
+있어야 한다. Java 는 함께 들어 있다.
+
+1. [배포 페이지](https://github.com/Audiveris/audiveris/releases)에서 운영체제에 맞는 설치 파일을 받는다. macOS 는
+   `.dmg`(Apple Silicon 은 `arm64`), Windows 는 `.msi`, Ubuntu 는 `.deb` 다.
+2. 설치한다. macOS 에서는 Audiveris 를 응용 프로그램 폴더로 옮긴다.
+3. 스캔 악보를 변환한다. Audiveris 를 찾지 못한다고 나오면 실행 파일 경로를 `.env` 에 적는다.
+
+```bash
+AUDIVERIS=/Applications/Audiveris.app/Contents/MacOS/Audiveris
+```
 
 ## 한계
 

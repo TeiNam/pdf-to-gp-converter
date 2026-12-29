@@ -108,7 +108,7 @@ def _redact(url: str) -> str:
     return f"{scheme}{host}{f':{port}' if port else ''}"
 
 
-def _load_dotenv() -> None:
+def load_dotenv() -> None:
     """프로젝트 루트의 `.env` 를 읽어 환경변수에 채운다. 이미 있는 값은 덮지 않는다.
 
     셸에 export 한 값이 이긴다 — 비밀값을 파일로 복제하지 않아도 되게 하려는
@@ -117,10 +117,10 @@ def _load_dotenv() -> None:
     python-dotenv 가 없으면 조용히 넘긴다 — 환경변수를 직접 export 한 경우다.
     """
     try:
-        from dotenv import load_dotenv
+        import dotenv
     except ImportError:
         return
-    load_dotenv(ENV_FILE, override=False)
+    dotenv.load_dotenv(ENV_FILE, override=False)
 
 
 def _detect_backend(env) -> str | None:
@@ -136,7 +136,7 @@ def _detect_backend(env) -> str | None:
 def load_config(env: dict | None = None) -> Config:
     """`.env`·환경변수에서 설정을 읽는다. 못 쓰는 상태면 AiUnavailable."""
     if env is None:
-        _load_dotenv()
+        load_dotenv()
         env = dict(os.environ)
 
     backend = (env.get("AI_BACKEND") or "").strip().lower() or _detect_backend(env)
